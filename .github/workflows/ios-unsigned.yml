@@ -1,0 +1,35 @@
+name: iOS unsigned build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ios/**"]
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml
+      - name: Build for iPhone
+        run: |
+          xcodebuild -project SaveGarageLeonida.xcodeproj \
+            -scheme SaveGarageLeonida \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/SaveGarageLeonida.app build/Payload/
+          cd build
+          zip -r SaveGarage-Leonida-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Save-Garage-Leonida-unsigned-IPA
+          path: build/SaveGarage-Leonida-unsigned.ipa
+          if-no-files-found: error
