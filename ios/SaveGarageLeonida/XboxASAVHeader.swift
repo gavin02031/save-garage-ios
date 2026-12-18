@@ -53,7 +53,7 @@ struct XboxASAVHeader {
         let decodedSize = try u32(data, 0x01C)
         let timestamp = try u64(data, 0x020)
         let titleBytes = data.subdata(in: 0x028..<0x128)
-        let title = String(decoding: titleBytes, as: UTF16LE.self).split(separator: "\0", maxSplits: 1).first.map(String.init) ?? ""
+        let title = String(decoding: titleBytes, as: UTF16.self).split(separator: "\0", maxSplits: 1).first.map(String.init) ?? ""
         let slotBytes = data.subdata(in: 0x128..<0x150)
         let slot = String(decoding: slotBytes.prefix { $0 != 0 }, as: UTF8.self)
         let autosave = try u32(data, 0x150)
