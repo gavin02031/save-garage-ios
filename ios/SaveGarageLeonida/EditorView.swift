@@ -44,7 +44,7 @@ struct XboxCloudView: View {
                                     .foregroundStyle(LeonidaPalette.peach)
                                 Text("The current Save Garage Xbox cloud connector signs each request through Microsoft.GamePlatform.Services inside the Windows Xbox app. It launches a Windows PowerShell broker and is explicitly Windows-only.")
                                     .foregroundStyle(.white.opacity(0.82))
-                                Text("Microsoft's documented Xbox service flow requires an XSTS authorization token and a request signature from the Xbox client API. The existing Windows broker supplies both; this Swift app does not have that supported iOS API.")
+                                Text("Microsoft documents XUserGetTokenAndSignatureUtf16Async for Windows, Steam Deck, Xbox One, and Xbox Series. iOS is not a supported platform. The API returns both the XSTS token and the per-request signature; the existing Windows Xbox-app broker supplies them, but this iPhone app cannot call that API.")
                                     .font(.footnote)
                                     .foregroundStyle(.white.opacity(0.66))
                             }
