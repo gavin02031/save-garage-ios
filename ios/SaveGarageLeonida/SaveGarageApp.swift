@@ -21,8 +21,8 @@ struct RootView: View {
             DashboardView()
                 .tabItem { Label("Garage", systemImage: "car.side.fill") }
                 .tag(0)
-            SaveLibraryView()
-                .tabItem { Label("Files", systemImage: "folder.fill") }
+            SaveEditorView()
+                .tabItem { Label("Editor", systemImage: "slider.horizontal.3") }
                 .tag(1)
             XboxCloudView()
                 .tabItem { Label("Xbox Cloud", systemImage: "cloud.fill") }
