@@ -22,10 +22,10 @@ struct RootView: View {
                 .tabItem { Label("Garage", systemImage: "car.side.fill") }
                 .tag(0)
             SaveLibraryView()
-                .tabItem { Label("Saves", systemImage: "externaldrive.fill") }
+                .tabItem { Label("Files", systemImage: "folder.fill") }
                 .tag(1)
-            EditorView()
-                .tabItem { Label("Editor", systemImage: "slider.horizontal.3") }
+            XboxCloudView()
+                .tabItem { Label("Xbox Cloud", systemImage: "cloud.fill") }
                 .tag(2)
         }
         .tint(LeonidaPalette.hotPink)
