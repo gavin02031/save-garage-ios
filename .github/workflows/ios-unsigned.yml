@@ -16,7 +16,7 @@ jobs:
         run: xcodegen generate --spec ios/project.yml
       - name: Build for iPhone
         run: |
-          xcodebuild -project SaveGarageLeonida.xcodeproj \
+          xcodebuild -project ios/SaveGarageLeonida.xcodeproj \
             -scheme SaveGarageLeonida \
             -configuration Release \
             -sdk iphoneos \
