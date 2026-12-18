@@ -93,6 +93,54 @@ struct XboxASAVHeader {
         )
     }
 
+    /// Builds the companion 296-byte Xbox "Save Game Header" blob from a validated Xbox ASAV.
+    /// This is the metadata half of the Connected Storage save pair; it does not upload anything.
+    static func makeXboxSaveGameHeader(from data: Data) throws -> Data {
+        let parsed = try parse(data)
+        guard parsed.version == 2, Int(parsed.logicalEnd) == data.count else {
+            throw ASAVError.invalidHeader("An Xbox cloud header requires an Xbox ASAV ending at its declared length.")
+        }
+
+        var blob = [UInt8](repeating: 0, count: 0x128)
+        writeLE(6, to: &blob, at: 0x00)
+        writeLE(UInt32(data.count), to: &blob, at: 0x04)
+        writeLE(joaatSigned(Array(data), seed: 0), to: &blob, at: 0x08)
+        copy(data, from: 0x020..<0x028, to: &blob, at: 0x10)
+        copy(data, from: 0x154..<0x158, to: &blob, at: 0x18)
+        copy(data, from: 0x018..<0x020, to: &blob, at: 0x1C)
+        copy(data, from: 0x028..<0x128, to: &blob, at: 0x24)
+        let chain: [(Int, Int)] = [(0x10, 0x18), (0x24, 0x124), (0x18, 0x1C),
+                                   (0x1C, 0x20), (0x20, 0x24), (0x08, 0x0C)]
+        var value: UInt32 = 0
+        for (start, end) in chain {
+            value = joaatSigned(Array(blob[start..<end]), seed: value)
+        }
+        writeLE(value, to: &blob, at: 0x0C)
+        return Data(blob)
+    }
+
+    private static func copy(_ source: Data, from range: Range<Int>, to destination: inout [UInt8], at offset: Int) {
+        destination.replaceSubrange(offset..<(offset + range.count), with: source[range])
+    }
+
+    private static func writeLE(_ value: UInt32, to bytes: inout [UInt8], at offset: Int) {
+        for i in 0..<4 { bytes[offset + i] = UInt8(truncatingIfNeeded: value >> (i * 8)) }
+    }
+
+    private static func joaatSigned(_ bytes: [UInt8], seed: UInt32) -> UInt32 {
+        var hash = seed
+        for byte in bytes {
+            let signed = Int32(Int8(bitPattern: byte))
+            hash = hash &+ UInt32(bitPattern: signed)
+            hash = hash &+ (hash &<< 10)
+            hash ^= hash >> 6
+        }
+        hash = hash &+ (hash &<< 3)
+        hash ^= hash >> 11
+        hash = hash &+ (hash &<< 15)
+        return hash
+    }
+
     private static func u32(_ data: Data, _ offset: Int) throws -> UInt32 {
         guard offset >= 0, offset + 4 <= data.count else { throw ASAVError.truncated }
         return data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self).littleEndian }
