@@ -1,24 +1,26 @@
 # Save Garage — Leonida Edition (iOS)
 
-This folder introduces a native SwiftUI iPhone shell for Save Garage.
+Native SwiftUI iPhone shell for GTA VI Save Garage, styled with a Leonida pink / coral / violet palette and iOS Liquid Glass.
 
-## Current scope
-- SwiftUI navigation and a Leonida pink / coral / violet visual system.
-- iOS 26 Liquid Glass surfaces.
-- Native local save-file library with multi-file import, share/export and deletion.
-- Embedded Save Garage web editor entry point.
+## iOS scope
+- Native SwiftUI navigation and Liquid Glass surfaces.
+- Xbox-only product scope: no PS5 transfer screens or PS5 setup.
+- Local file library with multi-file import, sharing/export and deletion.
+- Xbox Cloud screen that explains the current platform blocker rather than showing a fake connected state.
 
-## Important engine limitation
-The upstream editor is a large Python application with a JavaScript UI. This first iOS target does **not** claim that the Python engine has been ported to Swift. The editor tab currently opens the hosted Save Garage web app. Native, offline save parsing/editing requires a staged port of the engine's format handlers and platform workflows, with parity tests against the existing Python implementation.
+## Xbox Cloud support blocker
+The existing Xbox connector is experimental and Windows-only. Its `engine/xbox_cloud/native_bridge.py` starts a PowerShell process and uses the signed-in Windows Xbox app package's `Microsoft.GamePlatform.Services` library to authenticate and sign each Connected Storage request. The broker documentation explicitly says Windows only.
 
-The hosted editor and the native file library are separate in this first shell; selecting a file in the library does not silently upload it. The user chooses files inside the editor's own import flow.
+Microsoft's documented Xbox services client flow requires an XSTS token **and** a request signature returned by `XUserGetTokenAndSignatureUtf16Async`. That client API is part of the Xbox GDK / Xbox client stack, not a public iOS API. The Swift target therefore does not attempt to collect Microsoft passwords, scrape Xbox app tokens, or present a broken "Connect Xbox" button.
+
+Until Microsoft exposes a supported iOS client-signing path (or a Windows Xbox-app broker is available as a trusted companion), this app cannot directly read or write Xbox cloud saves from an iPhone. This is a platform/authentication limitation, not a UI issue.
 
 ## Build
 Install XcodeGen, then run:
 
 ```sh
 xcodegen generate --spec ios/project.yml
-xcodebuild -project SaveGarageLeonida.xcodeproj -scheme SaveGarageLeonida -sdk iphoneos -configuration Release
+xcodebuild -project ios/SaveGarageLeonida.xcodeproj -scheme SaveGarageLeonida -sdk iphoneos -configuration Release
 ```
 
 The GitHub Actions workflow produces an unsigned IPA artifact. It must be signed before installation (for example, with a personal Apple development certificate or a trusted sideloading workflow).
