@@ -1,0 +1,23 @@
+name: SaveGarageLeonida
+options:
+  bundleIdPrefix: dev.savegarage
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    PRODUCT_BUNDLE_IDENTIFIER: dev.savegarage.leonida
+    INFOPLIST_KEY_CFBundleDisplayName: "Save Garage"
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  SaveGarageLeonida:
+    type: application
+    platform: iOS
+    sources:
+      - path: SaveGarageLeonida
+    settings:
+      base:
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Save Garage only accesses files you explicitly select."
+        INFOPLIST_KEY_UIFileSharingEnabled: YES
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
