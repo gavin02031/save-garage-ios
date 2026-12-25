@@ -28,7 +28,7 @@ GarlicSaves sign-in, key-file load, backups and workspaces that are HTTP/file ba
 
 ## UI
 
-The native shell, tabs, sheets, file pickers and Xbox Cloud status use SwiftUI Liquid Glass (`.glassEffect` on iOS 26, translucent material on iOS 17–25) and the savegarage.dev tokens: night `#0a0a0e`, magenta `#fa2889`, coral `#fd5d62`, tangerine `#ff943c`.
+The native shell, tabs, sheets, file pickers and Xbox Cloud status use SwiftUI Liquid Glass (`.glassEffect` when built with the iOS 26 SDK, blurred material + specular rim on Xcode 16 / iOS 17–25) and the savegarage.dev tokens: night `#0a0a0e`, magenta `#fa2889`, coral `#fd5d62`, tangerine `#ff943c`. CI builds on `macos-15` and selects Xcode 26 when that image has it, otherwise the newest Xcode 16.x.
 
 ## Build
 

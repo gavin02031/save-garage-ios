@@ -87,19 +87,59 @@ struct GlassButtonStyle: ButtonStyle {
 }
 
 extension View {
-    /// iOS 26 Liquid Glass, with a translucent material fallback on earlier systems.
+    /// Liquid Glass on the iOS 26 SDK, with a blurred material, specular rim and Leonida tint on Xcode 16 / earlier iOS.
     @ViewBuilder
     func saveGarageGlass(cornerRadius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             self
                 .background(.ultraThinMaterial, in: shape)
-                .overlay { shape.stroke(.white.opacity(0.13), lineWidth: 1) }
+                .overlay { glassRim(shape) }
                 .glassEffect(.regular, in: shape)
         } else {
-            self
-                .background(.ultraThinMaterial, in: shape)
-                .overlay { shape.stroke(.white.opacity(0.13), lineWidth: 1) }
+            saveGarageGlassFallback(shape)
         }
+        #else
+        saveGarageGlassFallback(shape)
+        #endif
+    }
+
+    @ViewBuilder
+    private func saveGarageGlassFallback(_ shape: RoundedRectangle) -> some View {
+        self
+            .background(.ultraThinMaterial, in: shape)
+            .background(LeonidaPalette.night850.opacity(0.28), in: shape)
+            .overlay { glassRim(shape) }
+            .overlay(alignment: .top) {
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [.white.opacity(0.34), LeonidaPalette.flamingo.opacity(0.10), .clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(height: 1.5)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 1)
+                    .allowsHitTesting(false)
+            }
+    }
+
+    private func glassRim(_ shape: RoundedRectangle) -> some View {
+        shape.stroke(
+            LinearGradient(
+                colors: [
+                    .white.opacity(0.42),
+                    LeonidaPalette.magenta.opacity(0.22),
+                    LeonidaPalette.coral.opacity(0.16),
+                    .white.opacity(0.10)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            lineWidth: 1
+        )
     }
 }

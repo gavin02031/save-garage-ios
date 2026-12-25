@@ -7,6 +7,10 @@ on:
   pull_request:
     branches: ["ios/leonida-swiftui-shell", "main"]
 
+concurrency:
+  group: ios-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   python-engine:
     runs-on: ubuntu-latest
@@ -26,13 +30,47 @@ jobs:
           node --check ui/android-shell.js
 
   build:
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Select latest Xcode
+      - name: Select newest Xcode
         run: |
-          sudo ls /Applications | grep -i xcode || true
+          set -euo pipefail
+          echo "Installed Xcode apps:"
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          chosen=""
+          chosen_ver="0"
+          fallback=""
+          fallback_ver="0"
+          for app in /Applications/Xcode*.app; do
+            [ -d "$app" ] || continue
+            ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || echo 0)"
+            echo "  $app -> $ver"
+            major="${ver%%.*}"
+            if [ "$major" = "26" ]; then
+              if [ "$(printf '%s\n%s\n' "$chosen_ver" "$ver" | sort -V | tail -n 1)" = "$ver" ]; then
+                chosen="$app"
+                chosen_ver="$ver"
+              fi
+            elif [ "$major" = "16" ]; then
+              if [ "$(printf '%s\n%s\n' "$fallback_ver" "$ver" | sort -V | tail -n 1)" = "$ver" ]; then
+                fallback="$app"
+                fallback_ver="$ver"
+              fi
+            fi
+          done
+          if [ -z "$chosen" ]; then
+            chosen="$fallback"
+            chosen_ver="$fallback_ver"
+          fi
+          if [ -z "$chosen" ]; then
+            echo "No Xcode 26 or 16.x found under /Applications" >&2
+            exit 1
+          fi
+          echo "Selecting $chosen ($chosen_ver)"
+          sudo xcode-select -s "$chosen/Contents/Developer"
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
       - name: Install XcodeGen
         run: brew install xcodegen
       - uses: actions/setup-python@v5
