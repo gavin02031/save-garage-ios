@@ -1,9 +1,14 @@
 import SwiftUI
 
+extension Notification.Name {
+    static let saveGarageXboxSignIn = Notification.Name("saveGarageXboxSignIn")
+}
+
 @main
 struct SaveGarageApp: App {
     @StateObject private var library = SaveLibrary()
     @StateObject private var engine = EngineController()
+    @StateObject private var xbox = XboxLiveAuth()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -11,9 +16,13 @@ struct SaveGarageApp: App {
             RootView()
                 .environmentObject(library)
                 .environmentObject(engine)
+                .environmentObject(xbox)
                 .preferredColorScheme(.dark)
                 .tint(LeonidaPalette.magenta)
-                .task { await engine.startIfNeeded() }
+                .task {
+                    await engine.startIfNeeded()
+                    await xbox.restore(engine: engine)
+                }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         Task { await engine.resume() }
@@ -21,6 +30,9 @@ struct SaveGarageApp: App {
                 }
                 .onOpenURL { url in
                     library.importFiles([url])
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .saveGarageXboxSignIn)) { _ in
+                    Task { await xbox.signIn(engine: engine) }
                 }
         }
     }
@@ -41,7 +53,7 @@ struct RootView: View {
             EditorContainerView()
                 .tabItem { Label("Editor", systemImage: "slider.horizontal.3") }
                 .tag(2)
-            XboxCloudView()
+            XboxCloudView(selection: $selection)
                 .tabItem { Label("Xbox Cloud", systemImage: "cloud.fill") }
                 .tag(3)
         }

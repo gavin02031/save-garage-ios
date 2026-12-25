@@ -18,17 +18,13 @@ Native SwiftUI shell around the real Save Garage 1.69.1 engine. The app starts C
 
 ## Xbox Cloud boundary
 
-Xbox Cloud download and upload call `titlestorage.xboxlive.com`. Each request is signed by `Microsoft.GamePlatform.Services` inside the Windows Xbox app (`engine/xbox_cloud/native_bridge.py`, `windows/*.ps1`) using `XUserGetTokenAndSignatureUtf16Async`. iOS has no supported equivalent, so this app:
-
-- edits and exports Xbox saves on device;
-- does **not** download or upload Xbox Cloud saves;
-- tells you to export the edited save and send it with Save Garage on Windows.
+On iPhone and iPad, Save Garage signs in with Microsoft (`ASWebAuthenticationSession`), completes the Xbox Live user/device/XSTS chain, and signs Title Hub and Connected Storage requests with an ECDSA P-256 key. That is the same HTTPS API the Windows app uses after the Xbox app signs a request. Refresh tokens stay in the iOS Keychain. Files export remains available if a send fails.
 
 GarlicSaves sign-in, key-file load, backups and workspaces that are HTTP/file based run on device.
 
 ## UI
 
-The native shell, tabs, sheets, file pickers and Xbox Cloud status use SwiftUI Liquid Glass (`.glassEffect` when built with the iOS 26 SDK, blurred material + specular rim on Xcode 16 / iOS 17–25) and the savegarage.dev tokens: night `#0a0a0e`, magenta `#fa2889`, coral `#fd5d62`, tangerine `#ff943c`. CI builds on `macos-15` and selects Xcode 26 when that image has it, otherwise the newest Xcode 16.x.
+The native shell, tabs, sheets, file pickers and Xbox Cloud status use SwiftUI Liquid Glass (`.glassEffect` when built with the iOS 26 SDK, blurred material + specular rim on Xcode 16 / iOS 17–25) and the savegarage.dev tokens: night `#0a0a0e`, magenta `#fa2889`, coral `#fd5d62`, tangerine `#ff943c`. CI builds on `macos-15-intel` by default (override with the workflow `runner` input) and selects Xcode 26 when that image has it, otherwise the newest Xcode 16.x. The BeeWare Python 3.13 iOS xcframework and `xcodebuild -sdk iphoneos` work on both Intel and Apple Silicon Macs.
 
 ## Build
 

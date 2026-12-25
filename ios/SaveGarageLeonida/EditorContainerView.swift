@@ -96,6 +96,8 @@ struct EditorWebView: UIViewRepresentable {
                 download(url: url, name: (body["name"] as? String) ?? url.lastPathComponent)
             case "pickFolder":
                 pickFolder()
+            case "xboxSignIn":
+                NotificationCenter.default.post(name: .saveGarageXboxSignIn, object: nil)
             case "saveFailed":
                 break
             default:

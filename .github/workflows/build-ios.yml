@@ -2,6 +2,16 @@ name: iOS unsigned build
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: GitHub-hosted macOS runner for the IPA build
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-26
+          - macos-14
   push:
     branches: ["ios/**", "cursor/**"]
   pull_request:
@@ -22,7 +32,7 @@ jobs:
       - name: Install engine dependencies
         run: python3 -m pip install -r requirements.txt pytest
       - name: Xbox and mobile engine tests
-        run: python3 -m pytest tests/test_xboxsave.py tests/test_xbox_api.py tests/test_xbox_cloud.py tests/test_mobile_engine.py tests/test_aes256_ios.py -q
+        run: python3 -m pytest tests/test_xboxsave.py tests/test_xbox_api.py tests/test_xbox_cloud.py tests/test_mobile_engine.py tests/test_aes256_ios.py tests/test_xbox_ios_xal.py tests/test_pairhints_161.py -q
       - name: Check iOS UI scripts
         run: |
           node --check ui/ios-shell.js
@@ -30,9 +40,14 @@ jobs:
           node --check ui/android-shell.js
 
   build:
-    runs-on: macos-15
+    runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Show runner architecture
+        run: |
+          echo "runner=${{ github.event.inputs.runner || 'macos-15-intel' }}"
+          uname -a
+          sysctl -n machdep.cpu.brand_string || true
       - name: Select newest Xcode
         run: |
           set -euo pipefail

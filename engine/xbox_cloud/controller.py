@@ -99,14 +99,17 @@ class Controller:
 
     def public(self):
         with self.app.LOCK:
-            ios = sys.platform == 'ios' or str(getattr(self.app, 'SHELL', '') or '').startswith('ios/')
-            return {'supported': os.name == 'nt', 'experimental': True, 'tested': False, 'identity': self.identity,
+            from .ios_broker import ios_host, session_public
+            ios = ios_host()
+            supported = os.name == 'nt' or ios
+            return {'supported': supported, 'experimental': True, 'tested': False, 'identity': self.identity,
                     'iosHost': ios,
-                    'cloudBoundary': None if os.name == 'nt' else {
+                    'iosSession': session_public() if ios else None,
+                    'cloudBoundary': None if supported else {
                         'reason': 'windows-xbox-app-signing',
                         'download': False, 'upload': False, 'fileEdit': True, 'export': True,
                         'companion': 'windows',
-                        'detail': 'Connected Storage requests are signed by Microsoft.GamePlatform.Services inside the Windows Xbox app. iOS has no supported equivalent of XUserGetTokenAndSignatureUtf16Async, so this device can edit and export Xbox saves and cannot download or upload Xbox Cloud saves.'
+                        'detail': 'Xbox Cloud on this computer needs Save Garage on Windows or the iPhone/iPad app.'
                     },
                     'games': [{'id': g['id'], 'name': g['name'], 'inHistory': bool(g.get('inHistory'))} for g in self.games],
                     'otherDownloads': self.others if self.batch is None else 0,
@@ -124,6 +127,10 @@ class Controller:
                     'pending': len(self.pending()), 'sent': bool(self.batch and self.sent)}
 
     def broker_for(self, target=None):
+        from .ios_broker import ios_host
+        if ios_host():
+            from . import ios_broker
+            return ios_broker.start(target, data_dir=self.root, log=self.app.log)
         from . import native_bridge
         return native_bridge.start(target, data_dir=self.root, scripts_dir=Path(__file__).parent / 'windows', log=self.app.log)
 
@@ -151,7 +158,11 @@ class Controller:
         self.app.stage('xbox_account_ready')
 
     def confirm(self, title_id):
-        from .native_bridge import NativeIdentity
+        from .ios_broker import ios_host
+        if ios_host():
+            from .ios_broker import IOSIdentity as NativeIdentity
+        else:
+            from .native_bridge import NativeIdentity
         from .storage import Storage
         from .transport import Transport
         from .transport import ServiceError
@@ -824,9 +835,30 @@ class Controller:
         if action == 'backups':                 # what is kept on this computer: read only, answered at once
             with self.app.LOCK:
                 return self.history()
-        if os.name != 'nt':
+        from .ios_broker import ios_host
+        if action == 'iostoken':
+            if not ios_host():
+                raise self.app.Fail('xbox_windows_required')
+            from . import ios_broker
+            token = str(body.get('accessToken') or body.get('access_token') or '')
+            if not token:
+                raise self.app.Fail('bad_request')
+            ios_broker.set_session(access_token=token, refresh_token=str(body.get('refreshToken') or ''),
+                                   data_dir=self.root)
+            return {'ok': True, **ios_broker.session_public()}
+        if action == 'iosout':
+            if not ios_host():
+                raise self.app.Fail('xbox_windows_required')
+            from . import ios_broker
+            self.close()
+            ios_broker.clear_session()
+            self.identity = None
+            return {'ok': True, **ios_broker.session_public()}
+        if os.name != 'nt' and not ios_host():
             raise self.app.Fail('xbox_windows_required')
         if action == 'app':
+            if ios_host():
+                return {'opened': False, 'ios': True}
             # 1.57.0 (jaycippedits, Discord, 1.56.0: Open Xbox app gave "Problem: internal ... FileNotFoundError(2, 'The
             # system cannot find the file specified')"): Windows has no Xbox app for this Windows user (not installed, or
             # its install is broken), so it can't open it. Its own card, with what Windows couldn't open in the details.
@@ -855,7 +887,8 @@ class Controller:
             raise self.app.Fail('xbox_confirm_needed')
         def run():
             try:
-                if os.name != 'nt':
+                from .ios_broker import ios_host
+                if os.name != 'nt' and not ios_host():
                     raise ToolError('xbox_windows_required')
                 operations[action]()
             except ToolError as e:

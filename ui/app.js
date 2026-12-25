@@ -4099,7 +4099,7 @@
   function xboxWinNote() {
     if (window.SGPlatformChoice?.isSupported?.() === true) return '';
     if (isIOSHost()) {
-      return `<div class="callout info xbox-needs-win" role="status"><strong>Xbox Cloud stays on Windows.</strong> <span>${XBOX_NEEDS_WIN_IOS}</span></div>`;
+      return '';
     }
     if (!(IS_MAC || IS_LINUX)) return '';
     return window.SGPlatformChoice?.wantedXbox?.()

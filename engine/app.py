@@ -11357,7 +11357,7 @@ class H(BaseHTTPRequestHandler):
                 if not 0 <= n <= 131072:
                     raise Fail('bad_request')
                 action = urlsplit(self.path).path[len('/api/xbox-cloud/'):]
-                if not re.fullmatch(r'[a-z]{2,12}', action):
+                if not re.fullmatch(r'[a-z]{2,16}', action):
                     raise Fail('bad_request')
                 return self._send(200, xbox_cloud().dispatch(action, self._json_body(n)))
             if urlsplit(self.path).path.startswith(('/api/xbox/', '/api/platform/', '/api/vodka/')):

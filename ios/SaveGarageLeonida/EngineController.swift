@@ -97,6 +97,21 @@ final class EngineController: ObservableObject {
         try await postOctets(path: "/api/xbox/keys", body: data)
     }
 
+    func postXboxCloud(action: String, body: [String: Any] = [:]) async throws -> [String: Any] {
+        guard let origin else { throw EngineError.message("The engine is not running.") }
+        var request = URLRequest(url: origin.appendingPathComponent("api/xbox-cloud/\(action)"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(token, forHTTPHeaderField: "X-SaveGarage-Token")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw EngineError.message((json["detail"] as? String) ?? (json["error"] as? String) ?? "Xbox Cloud request failed")
+        }
+        return json
+    }
+
     private func waitUntilReady() async throws {
         for _ in 0..<80 {
             if await ping() { return }

@@ -2,7 +2,9 @@ import SwiftUI
 
 struct XboxCloudView: View {
     @EnvironmentObject private var engine: EngineController
+    @EnvironmentObject private var xbox: XboxLiveAuth
     @State private var exporting = false
+    @Binding var selection: Int
 
     var body: some View {
         NavigationStack {
@@ -18,7 +20,7 @@ struct XboxCloudView: View {
                             Text("Cloud saves")
                                 .font(.system(size: 34, weight: .black, design: .rounded))
                                 .foregroundStyle(LeonidaPalette.shell)
-                            Text("What this iPhone or iPad can do, and the Windows step that still signs Xbox Cloud requests.")
+                            Text("Sign in with Microsoft, download your GTA VI cloud saves, edit them, and send them back from this iPhone or iPad.")
                                 .foregroundStyle(LeonidaPalette.haze)
                         }
                         .padding(.top, 12)
@@ -32,43 +34,61 @@ struct XboxCloudView: View {
                                     Text("Xbox Cloud connection")
                                         .font(.headline)
                                         .foregroundStyle(LeonidaPalette.shell)
-                                    Text("Windows companion required")
+                                    Text(xbox.status)
                                         .font(.subheadline)
-                                        .foregroundStyle(LeonidaPalette.flamingo)
+                                        .foregroundStyle(xbox.signedIn ? LeonidaPalette.lagoon : LeonidaPalette.flamingo)
                                 }
                                 Spacer()
-                                Image(systemName: "lock.fill")
-                                    .foregroundStyle(LeonidaPalette.smoke)
+                                Image(systemName: xbox.signedIn ? "checkmark.seal.fill" : "person.crop.circle.badge.questionmark")
+                                    .foregroundStyle(xbox.signedIn ? LeonidaPalette.cash : LeonidaPalette.smoke)
                             }
+                        }
+
+                        if xbox.signedIn {
+                            Button {
+                                selection = 2
+                            } label: {
+                                Label("Open Xbox Cloud in the editor", systemImage: "cloud.fill")
+                            }
+                            .buttonStyle(GlassButtonStyle(prominent: true))
+
+                            Button {
+                                Task { await xbox.signOut(engine: engine) }
+                            } label: {
+                                Label("Sign out / reconnect", systemImage: "rectangle.portrait.and.arrow.right")
+                            }
+                            .buttonStyle(GlassButtonStyle())
+                        } else {
+                            Button {
+                                Task { await xbox.signIn(engine: engine) }
+                            } label: {
+                                Label("Sign in with Microsoft", systemImage: "person.badge.key.fill")
+                            }
+                            .buttonStyle(GlassButtonStyle(prominent: true))
+                            .disabled(engine.phase != .ready)
                         }
 
                         GlassPanel {
                             VStack(alignment: .leading, spacing: 10) {
-                                Label("Works on this device", systemImage: "checkmark.circle.fill")
+                                Label("On this device", systemImage: "checkmark.circle.fill")
                                     .font(.headline)
                                     .foregroundStyle(LeonidaPalette.lagoon)
-                                Text("Import an Xbox Save Game Data file, a cloud-download folder or a zip. The on-device engine opens it, every editor tab works, backups stay in Application Support, and you can export Save Game Data plus Save Game Header.")
+                                Text("Connect Xbox, download saves, edit every tab, and Send to Xbox. Files export is still available if you want a copy.")
                                     .foregroundStyle(LeonidaPalette.haze)
                             }
                         }
 
-                        GlassPanel {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Label("Windows boundary", systemImage: "info.circle.fill")
-                                    .font(.headline)
-                                    .foregroundStyle(LeonidaPalette.flamingo)
-                                Text("Xbox Cloud download and upload call titlestorage.xboxlive.com. Save Garage signs each of those requests with Microsoft.GamePlatform.Services inside the Windows Xbox app, through XUserGetTokenAndSignatureUtf16Async. That API is not available on iOS, so this app does not ask for a Microsoft password or present a fake Connect button.")
-                                    .foregroundStyle(LeonidaPalette.haze)
-                                Text("To put an edited save back on the console: export it here, copy it to a Windows PC, open Save Garage there, and use Send to Xbox. GarlicSaves sign-in still works for decrypt and re-encrypt of containers the engine already understands.")
-                                    .font(.footnote)
-                                    .foregroundStyle(LeonidaPalette.smoke)
+                        if let errorMessage = xbox.errorMessage {
+                            GlassPanel {
+                                Text(errorMessage)
+                                    .foregroundStyle(LeonidaPalette.coral)
                             }
                         }
 
                         Button { exporting = true } label: {
                             Label("Share exported saves", systemImage: "square.and.arrow.up")
                         }
-                        .buttonStyle(GlassButtonStyle(prominent: true))
+                        .buttonStyle(GlassButtonStyle())
                     }
                     .padding(20)
                 }
@@ -76,6 +96,10 @@ struct XboxCloudView: View {
             .navigationTitle("Xbox Cloud")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            .task { await xbox.restore(engine: engine) }
+            .onReceive(NotificationCenter.default.publisher(for: .saveGarageXboxSignIn)) { _ in
+                Task { await xbox.signIn(engine: engine) }
+            }
             .sheet(isPresented: $exporting) {
                 SaveLibraryView(selection: .constant(1))
             }

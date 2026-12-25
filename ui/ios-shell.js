@@ -107,4 +107,10 @@
     pendingInput = input;
     post({action: 'pickFolder'});
   }, true);
+
+  document.addEventListener('click', e => {
+    const button = e.target && e.target.closest ? e.target.closest('[data-xbox-action="signin"]') : null;
+    if (!button) return;
+    post({action: 'xboxSignIn'});
+  }, true);
 })();
