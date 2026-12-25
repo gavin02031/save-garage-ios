@@ -57,9 +57,12 @@ PENDING_MAX_ENTRIES = 100                               # cap on queued ledger e
 # A pending change with 'stacks': True (experimental, 1.52.0) goes past chunkSize x PENDING_MAX_ENTRIES up to BANK_CEILING:
 # _pending_chunks then writes chunks larger than half the BuckMe limit, still at most PENDING_MAX_ENTRIES of them.
 CASH_MAX = 20000
-PROPERTY_STORAGE = joaat('property_storage')            # holds the safehouse bed-stash cash boxes (10 x $20,000)
-# The box under property_storage seen holding stashed cash in game-written PS5 saves; filled first when starting empty.
-STASH_PREFERRED_BOX = 0xf03af3b9
+PROPERTY_STORAGE = joaat('property_storage')            # roots ten cash boxes: the safehouse bed stash, five mailboxes and four other properties
+# property_jason_safehouse_cash_storage: the one property_storage box the game treats as the bed stash (stat
+# moneyownednowstash counts only this box, PS5-confirmed, GitHub #619). The other nine boxes are per-sender mailboxes
+# (uncollected fence/payout cash) and other properties; the game never shows them as the stash, so they are read-only
+# here and must never be written (writing into them moves cash the player can never see, which eats it).
+SAFEHOUSE_BOX = 0xf03af3b9
 # The three large boxes (box item, money slot, capacity): Family Savings' third to fifth boxes, one numbered family with
 # its first two. Under checking they show in the BuckMe app but the game does not spend from them (issue #3).
 BIG_BOXES = ((0xa61b8949, joaat('slotid_currency_cash_400000'), 400000),
@@ -79,7 +82,15 @@ CHECKING_BOXES = ((0x26457c8e, 0x006854cf, 15000),
                   (0x33894998, 0x81cc2559, 85000),
                   (0x00fc0216, 0x9e5f7b71, 400000),
                   (0xdb44180c, 0x33aff5cf, 1500000))
-TIERS = ('standard', 'silver', 'gold', 'black')         # the highest own box the save has: BuckMe's tier (read only)
+TIERS = ('standard', 'silver', 'gold', 'black')         # the highest own box the save has: BuckMe's tier
+# 1.69.0 (GitHub #774, #499): a bank change with 'tier' adds the boxes the save is missing up to that tier, so the limit
+# is that tier's. A box is one row under the account (slot BOX_SLOT, quantity 1, not equipped) with no money row until
+# money goes in, which is how the game leaves a new one: 57 of 182 saves on disk have empty Gold and Premium boxes, and
+# in all of them the boxes come in this order without a gap. No stat or flag goes with the limit. StackTheFennec added
+# Gold and Premium to a Silver save by hand on a PS5: BuckMe said $2M, $1,000,000 stayed, shops spent it in the game's
+# order and the game's own save kept both boxes. Dedsec00900 did the same with all four on a PS5. Not known: what the
+# game does when the story later adds a box that is already there. Only for an account that has its first box, so BuckMe
+# is open.
 # Checking's 85,000 box takes any number of stacks: every money row under it holds up to 85,000 and the game counts them
 # all, in the balance and in the limit. GarlicSaves' GTA VI editor fills a bank this way (reported tested in game), but
 # no game-written save seen so far has a second row under the box, and Save Garage's stacks were never tested on a PS5:
@@ -487,22 +498,37 @@ def _account(v, kind):
     return out
 
 
-def _stash(v):
-    """Safehouse bed-stash money boxes under property_storage: [{box, box_row, money_row or None, rows, qty, first,
-    cap}], or None when property_storage has no cash boxes. Game-written saves hold ten $20,000 boxes here (each taking
-    currency_cash at slotid_currency_cash_20000)."""
+def _safehouse_box(v):
+    """The safehouse bed-stash money box (property_jason_safehouse_cash_storage) under property_storage:
+    {box, box_row, money_row or None, rows, qty, first, cap}, or None when property_storage or that box is absent.
+    This is the only box the game shows as the bed stash (GitHub #619); the mailbox and other-property boxes are left
+    out, so reads and writes never touch them. cap is $20,000 (CASH_MAX), or what the box already holds if somehow
+    more (a save is never refused for what it already has)."""
     if PROPERTY_STORAGE not in v['item']:
         return None
-    out = []
     for r in _children(v, v['item'].index(PROPERTY_STORAGE)):
-        if v['slot'][r] != BOX_SLOT:
+        if v['slot'][r] != BOX_SLOT or v['item'][r] != SAFEHOUSE_BOX:
             continue
         rows = [c for c in _children(v, r) if v['item'][c] == MONEY_CAT]
         m = rows[0] if rows else None
         first = v['qty'][m] if m is not None else 0
-        out.append({'box': v['item'][r], 'box_row': r, 'money_row': m, 'rows': rows, 'qty': sum(v['qty'][c] for c in rows),
-                    'first': first, 'cap': max(CASH_MAX, first)})
-    return out or None
+        return {'box': v['item'][r], 'box_row': r, 'money_row': m, 'rows': rows,
+                'qty': sum(v['qty'][c] for c in rows), 'first': first, 'cap': max(CASH_MAX, first)}
+    return None
+
+
+def _stash_rows(v):
+    """Every currency_cash row under every property_storage box (the safehouse box plus the mailboxes and other
+    properties). The scan keeps all of them out of the editable 'other' money list: only the safehouse box is the
+    editable stash, and the rest stay read-only so an edit can never move cash into a box the game does not show."""
+    if PROPERTY_STORAGE not in v['item']:
+        return []
+    out = []
+    for r in _children(v, v['item'].index(PROPERTY_STORAGE)):
+        if v['slot'][r] != BOX_SLOT:
+            continue
+        out += [c for c in _children(v, r) if v['item'][c] == MONEY_CAT]
+    return out
 
 
 def _pending(v):
@@ -518,10 +544,12 @@ def _pending(v):
 
 
 def _checking_caps(boxes):
-    """{box: capacity} for checking's own boxes that the save has: the known capacity, or what the box already holds if more."""
+    """{box: capacity} for checking's own boxes that the save has: the known capacity, or what the box already holds if
+    more. An amount past BANK_CEILING says nothing about a box's size (1.69.0, squated on Discord: $4,002,082,972 in the
+    bank, which the game calls insufficient funds): it raised the limit with it, so the page had nothing to fix."""
     caps = {}
     for box, _, cap in CHECKING_BOXES:
-        held = [x['first'] for x in boxes if x['box'] == box]
+        held = [x['first'] if x['first'] <= BANK_CEILING else 0 for x in boxes if x['box'] == box]
         if held:
             caps[box] = max([cap] + held)
     return caps
@@ -529,7 +557,43 @@ def _checking_caps(boxes):
 
 def _own_limit(boxes):
     """Checking within its own boxes, what shops spend from: their first rows and any other box as it is, no extra stacks."""
-    return sum(_checking_caps(boxes).values()) + sum(x['qty'] for x in boxes if x['cap'] is None and not x['foreign'])
+    other = sum(x['qty'] for x in boxes if x['cap'] is None and not x['foreign'])
+    return sum(_checking_caps(boxes).values()) + (other if other <= BANK_CEILING else 0)      # as _checking_caps
+
+
+def _tier_missing(boxes, tier):
+    """Checking's own boxes up to and including tier that the save doesn't have: [(box, slot, capacity)]."""
+    have = {x['box'] for x in boxes}
+    return [c for c in CHECKING_BOXES[:TIERS.index(tier) + 1] if c[0] not in have]
+
+
+def _tiers(boxes):
+    """The BuckMe tiers above the save's own: [{'tier', 'max'}], max being the account's limit with that tier's boxes. []
+    when it is at the top, has none of the boxes, or lacks one below its own (no save has that)."""
+    have = [box for box, _, _ in CHECKING_BOXES if any(x['box'] == box for x in boxes)]
+    if not have or have != [c[0] for c in CHECKING_BOXES[:len(have)]]:
+        return []
+    return [{'tier': t, 'max': _own_limit(boxes) + sum(c[2] for c in _tier_missing(boxes, t))} for t in TIERS[len(have):]]
+
+
+def _add_tier(txt, nth, tier):
+    """Add checking's missing own boxes up to tier, empty. Returns (text, how many were added)."""
+    v = _inventory(txt, nth)
+    boxes = _account(v, 'bank') or []
+    missing = _tier_missing(boxes, tier)
+    if not missing:
+        return txt, 0
+    if tier not in [x['tier'] for x in _tiers(boxes)]:
+        raise SaveError('layout_changed')
+    if item_over(v['items_n'], len(missing), who=_who(nth)):
+        raise _item_limit(nth, v['items_n'], len(missing))
+    txt, root = _parent_index(txt, nth, v['guid'][v['item'].index(ACCOUNTS['bank'][0])])
+    for box, _, _ in missing:
+        txt, _, _ = _add_row(txt, nth, _inventory(txt, nth), root, box, BOX_SLOT, 1)
+    now = [x for x in _account(_inventory(txt, nth), 'bank') if x['cap'] is not None]
+    if len(now) != TIERS.index(tier) + 1 or _tier_missing(now, tier):
+        raise SaveError('verify_failed')
+    return txt, len(missing)
 
 
 def _stack_count(boxes):
@@ -606,8 +670,11 @@ def scan(b):
                 item['stackCap'] = STACK_CAP              # the most extra stacks maxStacks counts
                 have = [i for i, (box, _, _) in enumerate(CHECKING_BOXES) if any(x['box'] == box for x in boxes)]
                 item['tier'] = TIERS[max(have)] if have else None     # BuckMe's tier: the highest own box
+                item['tiers'] = _tiers(boxes)             # the higher ones a change with 'tier' can add
                 item['extraRows'] = sum(len(x['rows'][1:]) for x in boxes  # rows after the first under the other own boxes:
                                         if x['cap'] is not None and x['box'] != STACK_BOX)   # not spent, emptied by an edit
+                # 1.69.0: money in stacks outside the game's own boxes, which a lower amount empties too (Experimental)
+                item['outside'] = sum(x['qty'] for x in boxes if x['cap'] is None and not x['foreign'])
                 foreign = [x for x in boxes if x['foreign']]  # Family Savings boxes an old version put under the bank
                 caps = {box: cap for box, _, cap in ACCOUNTS['savings'][1]}
                 item['foreignBoxes'] = len(foreign)
@@ -634,14 +701,14 @@ def scan(b):
                           # tested on a PS5 by NexusRisen (2 Dec 2026, 1.43): the queued money showed as pending in
                           # BuckMe and the game paid it into the account ("you get paid legit by an unknown employer")
                           'tested': True})
-        sboxes = _stash(v)
-        if sboxes:
-            seen |= {r for x in sboxes for r in x['rows']}
-            srows = [x['money_row'] for x in sboxes if x['money_row'] is not None]
-            items.append({'inv': n, 'idx': srows[0] if srows else sboxes[0]['box_row'],
-                          'type': v['slot'][srows[0]] if srows else CASH_SLOT, 'kind': 'stash',
-                          'value': sum(x['qty'] for x in sboxes), 'max': sum(x['cap'] for x in sboxes),
-                          'boxes': len(sboxes), 'empty': not srows, 'experimental': True})
+        seen |= set(_stash_rows(v))             # every property_storage money row (mailboxes and other properties too) stays read-only
+        sbox = _safehouse_box(v)
+        if sbox is not None:
+            srow = sbox['money_row']
+            items.append({'inv': n, 'idx': srow if srow is not None else sbox['box_row'],
+                          'type': v['slot'][srow] if srow is not None else CASH_SLOT, 'kind': 'stash',
+                          'value': sbox['qty'], 'max': sbox['cap'],
+                          'empty': srow is None, 'experimental': True})
         for k, q in enumerate(v['qty']):
             if v['item'][k] == MONEY_CAT and k not in seen:
                 cash = v['slot'][k] == CASH_SLOT
@@ -800,12 +867,20 @@ def _set_account(txt, nth, kind, target):
     own (left by earlier versions) are emptied, since the game does not spend from them."""
     root_item, table = ACCOUNTS[kind]
     boxes = _account(_inventory(txt, nth), kind)
-    left = target - sum(x['qty'] for x in boxes if x['cap'] is None and not x['foreign'])
-    if left < 0:
-        raise SaveError('out_of_range')
     v = _inventory(txt, nth)
     zero = {r: (v['qty'][r], 0) for x in boxes if x['foreign'] for r in x['rows'] if v['qty'][r]}
     own = _checking_caps(boxes) if kind == 'bank' else None
+    # a box that isn't in the table keeps its money, unless that alone is more than the target: then it keeps only what
+    # the account's own boxes have no room for (1.69.0: any lower amount, even 0, was out_of_range)
+    other = [r for x in boxes if x['cap'] is None and not x['foreign'] for r in x['rows']]
+    left = target - sum(v['qty'][r] for r in other)
+    if left < 0:
+        keep = max(0, target - sum(own.values() if own is not None else (cap for _, _, cap in table)))
+        left = target - keep
+        for r in other:
+            stay = min(v['qty'][r], keep); keep -= stay
+            if stay != v['qty'][r]:
+                zero[r] = (v['qty'][r], stay)
     need, rem = 0, left
     for box, _, cap in table:
         if own is not None:
@@ -852,45 +927,30 @@ def _set_account(txt, nth, kind, target):
 
 
 def _set_stash(txt, nth, target):
-    """Set the safehouse bed stash total under property_storage to target: update existing money rows first, then fill
-    the remaining existing boxes (starting with the box seen used in game-written PS5 saves) up to $20,000 each. Never
-    adds new boxes under property_storage."""
+    """Set the safehouse bed stash (property_jason_safehouse_cash_storage) to target. Writes only that one box, capped
+    at $20,000 (CASH_MAX), and creates its currency_cash row when the box has none (the common case: after the stash has
+    been taken from the bed, or whenever uncollected mailbox payouts leave the safehouse box empty). Never touches the
+    mailbox or other property_storage boxes, so a stash edit can no longer move cash into a box the game never shows and
+    eat it (GitHub #619)."""
     v = _inventory(txt, nth)
-    boxes = _stash(v)
-    if not boxes:
+    box = _safehouse_box(v)
+    if box is None:
         raise SaveError('layout_changed')
-    if target > sum(x['cap'] for x in boxes):
+    if target > box['cap']:
         raise SaveError('out_of_range')
-    ordered = ([x for x in boxes if x['money_row'] is not None]
-               + [x for x in boxes if x['money_row'] is None and x['box'] == STASH_PREFERRED_BOX]
-               + [x for x in boxes if x['money_row'] is None and x['box'] != STASH_PREFERRED_BOX])
-    need, rem = 0, target
-    for x in ordered:
-        amount = min(x['cap'], rem); rem -= amount
-        if amount and x['money_row'] is None:
-            need += 1
-    if item_over(v['items_n'], need, who=_who(nth)):
-        raise _item_limit(nth, v['items_n'], need)
-    zero = {r: (v['qty'][r], 0) for x in boxes for r in x['rows'][1:] if v['qty'][r]}
+    if box['money_row'] is None:
+        if not target:
+            return txt
+        if item_over(v['items_n'], 1, who=_who(nth)):
+            raise _item_limit(nth, v['items_n'], 1)
+        txt, box_idx = _parent_index(txt, nth, v['guid'][box['box_row']])
+        txt, _, _ = _add_row(txt, nth, _inventory(txt, nth), box_idx, MONEY_CAT, CASH_SLOT, target)
+        return txt
+    zero = {r: (v['qty'][r], 0) for r in box['rows'][1:] if v['qty'][r]}   # any extra rows under the safehouse box only
     if zero:
         txt = _set_many(txt, _qty_span(txt, nth), zero)
-    left = target
-    for x in ordered:
-        amount = min(x['cap'], left); left -= amount
-        v = _inventory(txt, nth)
-        cur = next((b for b in _stash(v) or () if b['box_row'] == x['box_row']), None)
-        if not cur:
-            raise SaveError('layout_changed')
-        if cur['money_row'] is not None:
-            if cur['first'] != amount:
-                txt = _set(txt, _qty_span(txt, nth), cur['money_row'], cur['first'], amount)
-            continue
-        if not amount:
-            continue
-        txt, box_idx = _parent_index(txt, nth, v['guid'][cur['box_row']])
-        txt, _, _ = _add_row(txt, nth, _inventory(txt, nth), box_idx, MONEY_CAT, CASH_SLOT, amount)
-    if left:
-        raise SaveError('out_of_range')
+    if box['first'] != target:
+        txt = _set(txt, _qty_span(txt, nth), box['money_row'], box['first'], target)
     return txt
 
 
@@ -1087,6 +1147,8 @@ def patch(b, changes):
     'maxStacks', its extra 85,000 stacks included. A lower bank balance is always allowed, and empties the extra stacks
     it no longer needs. 'repair': True (bank only) also takes the Family Savings boxes an old version put under the bank
     out of it (_remove_foreign), so BuckMe's limit is the game's again; with the same total it changes nothing else.
+    'tier' (bank only, one of TIERS): first adds the boxes the account is missing up to that tier (_add_tier), so
+    newValue can go up to that tier's limit; a tier the save already has adds nothing.
     The stats mirrors are a protagonist's own rows (owner inv + 1) of the money stats, as money_bases finds them; a stat
     two changes keep in step (274, by a cash and a bank change) is taken from what the first one left."""
     ents, secs, gaps, head, tail = _load(b)
@@ -1122,12 +1184,27 @@ def patch(b, changes):
         if not isinstance(stacks, bool) or not isinstance(repair, bool) or (repair and it['kind'] != 'bank'):
             raise SaveError('bad_request')
         nv = int(round(ch['newValue']))
-        if not 0 <= nv <= 2147483647:
+        tier = ch.get('tier')
+        limit_only = tier is not None and nv == it['value'] and not repair and not it.get('stuck')
+        if not limit_only and not 0 <= nv <= 2147483647:
             raise SaveError('out_of_range')
+        if tier is not None:
+            if tier not in TIERS or it['kind'] != 'bank':
+                raise SaveError('bad_request')
+            secs[i_inv], added = _add_tier(secs[i_inv], it['inv'], tier)
+            if added:
+                v = _inventory(secs[i_inv], it['inv'])
+                boxes = _account(v, 'bank')
+                log.append({'what': 'inventory', 'kind': 'bank_tier', 'from': it['max'], 'to': _own_limit(boxes),
+                            'label': 'BuckMe limit', 'tier': tier, 'boxes': added})
+                it = dict(it, max=_own_limit(boxes), maxStacks=_limit('bank', boxes, v['items_n']))
         lim = it.get('max', nv)
         if stacks:                  # the bank's extra stacks, or BuckMe pending's larger chunks (other kinds have no maxStacks)
             lim = it.get('maxStacks', lim)
-        nv = min(nv, lim); old = it['value']
+        old = it['value']
+        if limit_only:
+            continue                # only the limit: an amount above it (extra stacks) stays as it is
+        nv = min(nv, lim)
         if nv == old and not it.get('stuck'):      # same total, but money the game cannot spend still has to be moved
             if repair:
                 secs[i_inv], gone = _remove_foreign(secs[i_inv], it['inv'])

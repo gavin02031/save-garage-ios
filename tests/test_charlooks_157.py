@@ -466,7 +466,7 @@ class Page(unittest.TestCase):
           '{0} look pieces from the game’s data', 'outfit of {0} pieces',
           'Put another character’s face, hair and body on Lucia or Jason:', '(Character looks)',
           'This character’s look records in this save aren’t stored the way the game writes them, so their look is left as it is.',
-          'None of this character’s look records in this save holds a face yet. Play past the prologue, save, and try again.',
+          'This save holds no face for this character. If this happened right after a character or NPC swap that looked invisible in the game, the game itself removed the stored face when it saved. A brand new save, from before you get past the prologue, can also have no face yet.',
           'The kept copy of the own look doesn’t match this save any more (the game changed the look since). Use “Put back the look the game gives” instead.',
           'Character looks are experimental: turn on Experimental options in Wardrobe and gear first.']
 
@@ -486,7 +486,7 @@ class Page(unittest.TestCase):
     def test_gate(self):
         """The page stages a look only with Experimental options on, and sends it with experimental: true."""
         self.assertIn("on = wdExp() || !!pick", APP)
-        self.assertIn("else if (!wdExp() && a !== 'cl-outfit') return;", APP)
+        self.assertIn("else if (!wdExp() && a !== 'cl-outfit' && a !== 'cl-ah-x' && !(a === 'cl-ah-add' && b.ahEntries && !b.ahEntries.length)) return;", APP)   # 1.69.0: a pick can always be taken out
         self.assertIn("{charLooks: {experimental: true, ...clEdit(d.charLooks)}}", APP)
         self.assertIn("charLooks: 'Character looks'", APP)
 

@@ -106,7 +106,11 @@ class Data(unittest.TestCase):
         of any look is."""
         own, out = set(), set()
         for p in L.PRESETS.values():
-            if (p.get('model') or '').startswith('player_') or p.get('id') == 'own':
+            # 1.65.0 (forcelooks-165): the raw-worn experimental looks (Alien, Mangrove) come from a community NPC-cache
+            # dump, not from the ped data the npcpieces catalogue is generated from, so their outfit pieces are not in it
+            # (the EXPERIMENTAL comment notes an outfit here perturbs that catalogue); they are a documented exception.
+            if ((p.get('model') or '').startswith('player_') or p.get('id') == 'own'
+                    or (p['who'], p['id']) in L.RAWWORN_IDS):
                 continue
             for grp in ('face', 'hair', 'body'):
                 own.update(k for k, _ in p.get(grp) or [])
@@ -258,18 +262,28 @@ class Page(unittest.TestCase):
         return APP[i:APP.index(end, i)]
 
     def test_item_code_card(self):
-        """The 'npc' route names the note, Experimental and the confirmation, and has no button at all: nothing that
-        puts it into a saved outfit (no Outfit editor, no Saved outfits)."""
+        """The 'npc' route names the note, Experimental and the confirmation, and its one button (1.69.0) opens the
+        Outfit editor with the code filled in, whose Add any item takes these pieces since 1.65.0. It adds nothing itself."""
         b = self.block("} else if (r.route === 'npc') {", "} else if (r.route === 'outfit') {")
         self.assertIn('NPC_NOTE', b)
         self.assertIn("riskTag('experimental')", b)
         self.assertIn('NPC_FEW', b)
         self.assertIn('npcOkLine(np)', b)
         self.assertIn('NPC_SUITS', b)
-        self.assertNotIn('data-act', b)
+        self.assertEqual(re.findall(r'data-act="([^"]+)"', b), ['ic-editor'])
+        self.assertIn('np?.otherBody || ', b)                              # never for a piece made for another body
         self.assertIn("if (!mine && np) return", APP)                      # the other body: NPC_WRONG, no button
         self.assertIn("r.why === 'other_body' ? NPC_OTHER_BODY", APP)
         self.assertIn('npcAdd(IC.r?.npc)', APP)
+
+    def test_equip_by_hash_sends_a_code_it_lacks_to_the_lookup(self):
+        """1.69.0 (#outfit-support, 23 December 2026): Equip item by hash called a code unknown that Add by item code, on the
+        same page, had just named. It now has the button that looks it up there, and the hint names today's heading."""
+        b = self.block('  function eqMain(s, who) {', '  function eqSearch(who) {')
+        i = b.index('Not in the item catalogue.')
+        self.assertIn('data-act="ic-pick" data-code="${esc(it.hash)}"', b[i:i + 300])
+        self.assertIn('<h5>Add any item</h5>', APP)
+        self.assertIn('under Advanced options, Add any item. The code is filled in.', APP)
 
     def test_outfit_editor(self):
         """The 3D editor: names and groups NPC pieces (w3dName, w3eCatOf), its chip says NPC_NOTE and points to the
@@ -286,7 +300,7 @@ class Page(unittest.TestCase):
         self.assertIn('NPC_WRONG_OE', b)
         self.assertIn('NPC_OTHER_BODY', b)
         self.assertIn('T(NPC_NOTE)', b)
-        self.assertIn("${t.allowUnwritten ? '' : ' ' + T(npcAllowLine())}", b)
+        self.assertIn("${allowed ? '' : ' ' + T(npcAllowLine())}", b)   # forceunlock-165: `allowed` folds in the force path
 
     def test_old_words_gone(self):
         """npcword replaced npccodes' note, its 'isn't a wardrobe item' line and its Help line: none is left."""
