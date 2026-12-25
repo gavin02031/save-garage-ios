@@ -4085,8 +4085,23 @@
   // PS5's and Open a save file's, as before, and one line says why there is no Xbox. A choice of Xbox kept in this
   // browser (SGPlatformChoice.wantedXbox) is not used there: the same line says so, in a callout
   const XBOX_NEEDS_WIN = 'Xbox saves need Save Garage on Windows (it uses the Xbox app).';
+  const XBOX_NEEDS_WIN_IOS = 'Xbox Cloud download and upload need Save Garage on Windows, because they use the Xbox app’s request signing. On this iPhone or iPad you can open an Xbox save file, edit it, and export it.';
+  const isIOSHost = () => {
+    try {
+      const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+      const plat = (typeof navigator !== 'undefined' && navigator.platform) || '';
+      const touch = (typeof navigator !== 'undefined' && navigator.maxTouchPoints) || 0;
+      return /iphone|ipad|ipod/i.test(ua) || (plat === 'MacIntel' && touch > 1) ||
+        String((typeof S !== 'undefined' && S.state && S.state.shell) || '').startsWith('ios/') ||
+        (typeof document !== 'undefined' && document.documentElement.classList.contains('sg-ios'));
+    } catch (e) { return false; }
+  };
   function xboxWinNote() {
-    if (!(IS_MAC || IS_LINUX) || window.SGPlatformChoice?.isSupported?.() === true) return '';
+    if (window.SGPlatformChoice?.isSupported?.() === true) return '';
+    if (isIOSHost()) {
+      return `<div class="callout info xbox-needs-win" role="status"><strong>Xbox Cloud stays on Windows.</strong> <span>${XBOX_NEEDS_WIN_IOS}</span></div>`;
+    }
+    if (!(IS_MAC || IS_LINUX)) return '';
     return window.SGPlatformChoice?.wantedXbox?.()
       ? `<div class="callout info xbox-needs-win" role="status"><strong>Xbox isn’t available on this computer.</strong> <span>${XBOX_NEEDS_WIN}</span> <span>Here you can use a PS5, or open a save file from this computer.</span></div>`
       : `<p class="note xbox-needs-win">${XBOX_NEEDS_WIN}</p>`;

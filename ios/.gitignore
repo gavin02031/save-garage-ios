@@ -1,0 +1,6 @@
+Python.xcframework/
+Support/
+stage/
+build/
+*.xcodeproj/
+DerivedData/

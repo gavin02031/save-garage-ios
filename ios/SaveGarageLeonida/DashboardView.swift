@@ -1,76 +1,144 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-struct DashboardView: View {
+struct HomeView: View {
     @EnvironmentObject private var library: SaveLibrary
+    @EnvironmentObject private var engine: EngineController
+    @Binding var selection: Int
+    @State private var importing = false
+    @State private var importingKeys = false
 
     var body: some View {
         NavigationStack {
             ZStack {
                 LeonidaBackground()
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 20) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("LEONIDA • XBOX CLOUD")
+                            Text("SAVE GARAGE • XBOX")
                                 .font(.caption.weight(.bold))
-                                .tracking(2.4)
-                                .foregroundStyle(LeonidaPalette.peach)
+                                .tracking(2.2)
+                                .foregroundStyle(LeonidaPalette.flamingo)
                             Text("Your garage.\nYour story.")
                                 .font(.system(size: 38, weight: .black, design: .rounded))
-                                .foregroundStyle(.white)
-                            Text("A little Leonida sunshine for your GTA VI saves.")
-                                .foregroundStyle(.white.opacity(0.72))
+                                .foregroundStyle(LeonidaPalette.shell)
+                            Text("Edit GTA VI Xbox story saves on this iPhone or iPad with the same engine as the desktop app.")
+                                .foregroundStyle(LeonidaPalette.haze)
                         }
-                        .padding(.top, 20)
+                        .padding(.top, 12)
 
                         GlassPanel {
                             HStack {
                                 VStack(alignment: .leading, spacing: 8) {
-                                    Text("LOCAL SAVE FILES")
+                                    Text("ENGINE")
                                         .font(.caption.weight(.bold))
-                                        .tracking(1.5)
-                                        .foregroundStyle(LeonidaPalette.peach)
-                                    Text("\(library.files.count)")
-                                        .font(.system(size: 42, weight: .bold, design: .rounded))
-                                    Text("files stored on this iPhone")
-                                        .foregroundStyle(.white.opacity(0.68))
+                                        .tracking(1.4)
+                                        .foregroundStyle(LeonidaPalette.flamingo)
+                                    Text(engineTitle)
+                                        .font(.title3.weight(.bold))
+                                        .foregroundStyle(LeonidaPalette.shell)
+                                    Text(engineDetail)
+                                        .font(.footnote)
+                                        .foregroundStyle(LeonidaPalette.haze)
                                 }
                                 Spacer()
-                                Image(systemName: "externaldrive.badge.checkmark")
-                                    .font(.system(size: 42))
-                                    .foregroundStyle(LeonidaPalette.hotPink)
+                                Circle()
+                                    .fill(engineReady ? LeonidaPalette.cash : LeonidaPalette.tangerine)
+                                    .frame(width: 12, height: 12)
                             }
                         }
 
                         GlassPanel {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Label("XBOX CLOUD SAVES", systemImage: "cloud.fill")
-                                    .font(.caption.weight(.bold))
-                                    .tracking(1)
-                                    .foregroundStyle(LeonidaPalette.peach)
-                                HStack(spacing: 8) {
-                                    Circle().fill(LeonidaPalette.sunset).frame(width: 8, height: 8)
-                                    Text("Direct iPhone connection is not available yet")
-                                        .font(.subheadline.weight(.semibold))
+                            HStack {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("SAVES ON THIS DEVICE")
+                                        .font(.caption.weight(.bold))
+                                        .tracking(1.4)
+                                        .foregroundStyle(LeonidaPalette.flamingo)
+                                    Text("\(library.files.count)")
+                                        .font(.system(size: 42, weight: .bold, design: .rounded))
+                                        .foregroundStyle(LeonidaPalette.shell)
+                                    Text("Xbox containers, folders and exports")
+                                        .foregroundStyle(LeonidaPalette.haze)
                                 }
-                                .foregroundStyle(.white)
-                                Text("The original Xbox connector relies on the Xbox app's Windows sign-in broker. This iPhone build does not have an equivalent supported connector.")
-                                    .font(.footnote)
-                                    .foregroundStyle(.white.opacity(0.68))
+                                Spacer()
+                                Image(systemName: "externaldrive.badge.checkmark")
+                                    .font(.system(size: 40))
+                                    .foregroundStyle(LeonidaPalette.magenta)
                             }
                         }
 
-                        HStack(spacing: 12) {
-                            Label("Xbox Series X|S", systemImage: "gamecontroller.fill")
-                            Spacer()
-                            Label("iPhone files", systemImage: "iphone")
+                        Button { importing = true } label: {
+                            Label("Import Xbox save", systemImage: "folder.badge.plus")
                         }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.72))
+                        .buttonStyle(GlassButtonStyle(prominent: true))
+
+                        Button { selection = 2 } label: {
+                            Label("Open editor", systemImage: "slider.horizontal.3")
+                        }
+                        .buttonStyle(GlassButtonStyle())
+                        .disabled(!engineReady)
+
+                        Button { importingKeys = true } label: {
+                            Label("Load Xbox key file", systemImage: "key.fill")
+                        }
+                        .buttonStyle(GlassButtonStyle())
+                        .disabled(!engineReady)
+
+                        GlassPanel {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Label("Xbox Cloud", systemImage: "cloud.fill")
+                                    .font(.headline)
+                                    .foregroundStyle(LeonidaPalette.flamingo)
+                                Text("Download and upload of Xbox Cloud saves still need Save Garage on Windows, because Microsoft signs those requests inside the Xbox app. On this device you can import a save, edit every tab, keep backups, and export the edited files.")
+                                    .font(.footnote)
+                                    .foregroundStyle(LeonidaPalette.haze)
+                            }
+                        }
                     }
                     .padding(20)
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .item, .folder, .zip], allowsMultipleSelection: true) { result in
+                if case .success(let urls) = result { library.importFiles(urls) }
+                if case .failure(let error) = result { library.errorMessage = error.localizedDescription }
+            }
+            .fileImporter(isPresented: $importingKeys, allowedContentTypes: [.data, .item, .json], allowsMultipleSelection: false) { result in
+                guard case .success(let urls) = result, let url = urls.first else { return }
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let data = try Data(contentsOf: url)
+                    Task {
+                        do { _ = try await engine.uploadKeys(data) }
+                        catch { library.errorMessage = error.localizedDescription }
+                    }
+                } catch {
+                    library.errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private var engineReady: Bool {
+        if case .ready = engine.phase { return true }
+        return false
+    }
+
+    private var engineTitle: String {
+        switch engine.phase {
+        case .idle, .starting: return "Starting Save Garage"
+        case .ready: return engine.version.isEmpty ? "Ready" : "Ready • \(engine.version)"
+        case .failed: return "Engine could not start"
+        }
+    }
+
+    private var engineDetail: String {
+        switch engine.phase {
+        case .idle, .starting: return "The on-device editor is loading."
+        case .ready: return "Listening on this device only, port \(engine.port)."
+        case .failed(let message): return message
         }
     }
 }

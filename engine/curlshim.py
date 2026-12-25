@@ -38,6 +38,7 @@ import uuid
 VERSION_LINE = 'curl 8.0.0 (Save Garage built-in, Python %d.%d urllib) %s' % (sys.version_info[0], sys.version_info[1],
                                                                               ssl.OPENSSL_VERSION)
 SYSTEM_CA_DIRS = ('/apex/com.android.conscrypt/cacerts', '/system/etc/security/cacerts')   # Android's trust store
+SYSTEM_CA_FILES = ('/etc/ssl/cert.pem', '/private/etc/ssl/cert.pem')   # iOS / macOS OpenSSL bundle, when present
 
 
 class CurlFailed(Exception):
@@ -234,6 +235,13 @@ def tls_context():
     no CA certificates of its own."""
     if not _CONTEXT:
         ctx = ssl.create_default_context()
+        if not ctx.cert_store_stats().get('x509_ca'):
+            for path in SYSTEM_CA_FILES:
+                try:
+                    ctx.load_verify_locations(cafile=path)
+                    break
+                except (OSError, ssl.SSLError):
+                    continue
         if not ctx.cert_store_stats().get('x509_ca'):
             pems = []
             for folder in SYSTEM_CA_DIRS:

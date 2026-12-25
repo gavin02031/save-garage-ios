@@ -99,7 +99,15 @@ class Controller:
 
     def public(self):
         with self.app.LOCK:
+            ios = sys.platform == 'ios' or str(getattr(self.app, 'SHELL', '') or '').startswith('ios/')
             return {'supported': os.name == 'nt', 'experimental': True, 'tested': False, 'identity': self.identity,
+                    'iosHost': ios,
+                    'cloudBoundary': None if os.name == 'nt' else {
+                        'reason': 'windows-xbox-app-signing',
+                        'download': False, 'upload': False, 'fileEdit': True, 'export': True,
+                        'companion': 'windows',
+                        'detail': 'Connected Storage requests are signed by Microsoft.GamePlatform.Services inside the Windows Xbox app. iOS has no supported equivalent of XUserGetTokenAndSignatureUtf16Async, so this device can edit and export Xbox saves and cannot download or upload Xbox Cloud saves.'
+                    },
                     'games': [{'id': g['id'], 'name': g['name'], 'inHistory': bool(g.get('inHistory'))} for g in self.games],
                     'otherDownloads': self.others if self.batch is None else 0,
                     'connected': self.storage is not None, 'batch': self.batch.name if self.batch else None,

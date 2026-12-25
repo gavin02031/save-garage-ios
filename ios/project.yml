@@ -2,22 +2,57 @@ name: SaveGarageLeonida
 options:
   bundleIdPrefix: dev.savegarage
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "17.0"
+  createIntermediateGroups: true
 settings:
   base:
     SWIFT_VERSION: "5.9"
     PRODUCT_BUNDLE_IDENTIFIER: dev.savegarage.leonida
-    INFOPLIST_KEY_CFBundleDisplayName: "Save Garage"
-    INFOPLIST_KEY_UILaunchScreen_Generation: YES
-    TARGETED_DEVICE_FAMILY: "1"
+    INFOPLIST_FILE: SaveGarageLeonida/Info.plist
+    TARGETED_DEVICE_FAMILY: "1,2"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    FRAMEWORK_SEARCH_PATHS: "$(PROJECT_DIR)"
+    HEADER_SEARCH_PATHS: "$(PROJECT_DIR)/Python.xcframework/ios-arm64/Python.framework/Headers $(PROJECT_DIR)/Python.xcframework/ios-arm64_x86_64-simulator/Python.framework/Headers"
+    SWIFT_OBJC_BRIDGING_HEADER: SaveGarageLeonida/SaveGarageLeonida-Bridging-Header.h
+    CLANG_ENABLE_MODULES: YES
 targets:
   SaveGarageLeonida:
     type: application
     platform: iOS
     sources:
       - path: SaveGarageLeonida
+      - path: stage/app
+        type: folder
+        buildPhase: resources
+      - path: stage/app_packages
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - framework: Python.xcframework
+        embed: true
     settings:
       base:
-        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Save Garage only accesses files you explicitly select."
-        INFOPLIST_KEY_UIFileSharingEnabled: YES
-        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+        PRODUCT_NAME: SaveGarage
+        INFOPLIST_KEY_CFBundleDisplayName: "Save Garage"
+    preBuildScripts:
+      - name: Stage Save Garage engine
+        script: |
+          set -euo pipefail
+          "$SRCROOT/scripts/fetch_python.sh"
+          "$SRCROOT/scripts/stage_payload.sh"
+        basedOnDependencyAnalysis: false
+    postBuildScripts:
+      - name: Process Python libraries
+        script: |
+          set -euo pipefail
+          if [ ! -f "$SRCROOT/Python.xcframework/build/utils.sh" ]; then
+            echo "Python.xcframework is missing. Run ios/scripts/fetch_python.sh"
+            exit 1
+          fi
+          source "$SRCROOT/Python.xcframework/build/utils.sh"
+          install_python Python.xcframework app
+          if [ -d "$CODESIGNING_FOLDER_PATH/app_packages" ]; then
+            install_site_packages Python.xcframework app_packages
+          fi
+        basedOnDependencyAnalysis: false
