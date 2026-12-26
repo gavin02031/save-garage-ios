@@ -113,13 +113,30 @@ jobs:
             build 2>&1 | tee build/xcodebuild.log
       - name: Package unsigned IPA
         run: |
-          APP="build/DerivedData/Build/Products/Release-iphoneos/SaveGarage.app"
-          if [ ! -d "$APP" ]; then
-            APP="build/DerivedData/Build/Products/Release-iphoneos/SaveGarageLeonida.app"
+          set -euo pipefail
+          PRODUCTS="build/DerivedData/Build/Products/Release-iphoneos"
+          APP=""
+          for candidate in "$PRODUCTS/SaveGarage.app" "$PRODUCTS/SaveGarageLeonida.app"; do
+            if [ -d "$candidate" ]; then
+              APP="$candidate"
+              break
+            fi
+          done
+          if [ -z "$APP" ]; then
+            APP="$(find "$PRODUCTS" -maxdepth 1 -name '*.app' -print -quit || true)"
           fi
+          if [ -z "$APP" ] || [ ! -d "$APP" ]; then
+            echo "Built .app not found under $PRODUCTS" >&2
+            ls -la "$PRODUCTS" >&2 || true
+            exit 1
+          fi
+          echo "Packaging $APP"
+          rm -rf build/Payload
           mkdir -p build/Payload
-          cp -R "$APP" build/Payload/
+          cp -R "$APP" build/Payload/SaveGarageLeonida.app
+          test -d build/Payload/SaveGarageLeonida.app
           (cd build && zip -r SaveGarage-iOS-unsigned.ipa Payload)
+          unzip -l build/SaveGarage-iOS-unsigned.ipa | grep -F "Payload/SaveGarageLeonida.app/" >/dev/null
       - name: Upload build diagnostics
         if: always()
         uses: actions/upload-artifact@v4

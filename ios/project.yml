@@ -51,6 +51,16 @@ targets:
             echo "Python.xcframework is missing. Run ios/scripts/fetch_python.sh"
             exit 1
           fi
+          # BeeWare utils.sh always codesigns converted .so frameworks and, under
+          # set -u, reads EXPANDED_CODE_SIGN_IDENTITY_NAME. Unsigned CI builds
+          # (CODE_SIGNING_ALLOWED=NO) leave those Xcode variables unset. Keep a
+          # real identity when Xcode provided one; otherwise ad-hoc sign with "-".
+          if [ -z "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+            export EXPANDED_CODE_SIGN_IDENTITY="-"
+          fi
+          if [ -z "${EXPANDED_CODE_SIGN_IDENTITY_NAME:-}" ]; then
+            export EXPANDED_CODE_SIGN_IDENTITY_NAME="$EXPANDED_CODE_SIGN_IDENTITY"
+          fi
           source "$SRCROOT/Python.xcframework/build/utils.sh"
           install_python Python.xcframework app
           if [ -d "$CODESIGNING_FOLDER_PATH/app_packages" ]; then
