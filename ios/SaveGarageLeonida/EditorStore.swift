@@ -137,13 +137,29 @@ struct SaveDrafts {
 
     var isEmpty: Bool { count == 0 }
 
-    func toPatchPayload(slot: String, selectionId: String) -> [String: Any] {
+    static func mergeRows(_ saved: [[String: Any]], _ draft: [[String: Any]], keys: [String]) -> [[String: Any]] {
+        func id(_ row: [String: Any]) -> String {
+            keys.map { row.str($0) }.joined(separator: ":")
+        }
+        var merged: [String: [String: Any]] = [:]
+        var order: [String] = []
+        for row in saved + draft {
+            let key = id(row)
+            if merged[key] == nil { order.append(key) }
+            merged[key] = row
+        }
+        return order.compactMap { merged[$0] }
+    }
+
+    func toPatchPayload(slot: String, selectionId: String, applied: [String: Any] = [:]) -> [String: Any] {
+        // Each save is applied to the original slot, so previously saved money/ammo/stats edits
+        // must be sent again unless this draft replaces that same row.
         var body: [String: Any] = [
             "slot": slot,
             "selectionId": selectionId,
-            "money": Array(money.values),
-            "ammo": Array(ammo.values),
-            "stats": Array(stats.values)
+            "money": Self.mergeRows(applied.dictArray("money"), Array(money.values), keys: ["inv", "idx"]),
+            "ammo": Self.mergeRows(applied.dictArray("ammo"), Array(ammo.values), keys: ["inv", "idx"]),
+            "stats": Self.mergeRows(applied.dictArray("stats"), Array(stats.values), keys: ["group", "row"])
         ]
         if !guns.isEmpty { body["guns"] = guns }
         if !consumables.isEmpty { body["consumables"] = consumables }
@@ -463,6 +479,46 @@ final class EditorStore: ObservableObject {
 
     // MARK: - Save Edits / Restore / Export
 
+
+    /// After a save, the engine keeps the original slot bytes and records the edits in `applied`.
+    /// The next save is applied to that original again, so drafts must keep the original `value`
+    /// and the saved `newValue`. Clearing drafts would drop earlier edits, and using the edited
+    /// amount as `value` is what produced save_stale_item.
+    func reseedDraftsFromApplied() {
+        drafts = SaveDrafts()
+        guard let applied = activeSlot?.dict("applied"), !applied.isEmpty else { return }
+        for change in applied.dictArray("money") {
+            let key = "\(change.intVal("inv")):\(change.intVal("idx"))"
+            drafts.money[key] = change
+        }
+        for change in applied.dictArray("ammo") {
+            let key = "\(change.intVal("inv")):\(change.intVal("idx")):\(change.str("type"))"
+            drafts.ammo[key] = change
+        }
+        for change in applied.dictArray("stats") {
+            let key = "\(change.str("group")):\(change.intVal("row"))"
+            drafts.stats[key] = change
+        }
+    }
+
+    func appliedMoney(_ item: [String: Any]) -> [String: Any]? {
+        activeSlot?.dict("applied").dictArray("money").first {
+            $0.intVal("inv") == item.intVal("inv") && $0.intVal("idx") == item.intVal("idx")
+        }
+    }
+
+    func appliedAmmo(_ row: [String: Any]) -> [String: Any]? {
+        activeSlot?.dict("applied").dictArray("ammo").first {
+            $0.intVal("inv") == row.intVal("inv") && $0.intVal("idx") == row.intVal("idx")
+        }
+    }
+
+    func appliedStat(group: String, row: Int) -> [String: Any]? {
+        activeSlot?.dict("applied").dictArray("stats").first {
+            $0.str("group") == group && $0.intVal("row") == row
+        }
+    }
+
     func saveEdits(engine: EngineController) async -> Bool {
         guard let file = activeSlot?.str("file"), !file.isEmpty else {
             errorBanner = "No save is currently open."
@@ -479,7 +535,7 @@ final class EditorStore: ObservableObject {
         defer { isBusy = false; busyMessage = "" }
 
         do {
-            let payload = drafts.toPatchPayload(slot: file, selectionId: selectionId)
+            let payload = drafts.toPatchPayload(slot: file, selectionId: selectionId, applied: activeSlot?.dict("applied") ?? [:])
             _ = try await api.postJSON(engine: engine, path: "/api/patch", body: payload)
             let state = try await api.waitForJob(engine: engine) { [weak self] stage in
                 self?.busyMessage = stage

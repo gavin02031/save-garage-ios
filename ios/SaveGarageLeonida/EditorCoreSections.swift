@@ -148,12 +148,20 @@ struct MoneySectionView: View {
     }
 
     private func moneyKey(_ item: [String: Any]) -> String {
-        "\(item.intVal("inv")):\(item.intVal("idx")):\(item.str("kind"))"
+        "\(item.intVal("inv")):\(item.intVal("idx"))"
     }
 
     private func currentValue(_ item: [String: Any]) -> Int {
         if let draft = store.drafts.money[moneyKey(item)] {
+            // newValue is the amount the player chose. value stays the balance the save had when it was read,
+            // which /api/patch checks before writing (a mismatch is save_stale_item).
+            if draft["newValue"] != nil {
+                return draft.intVal("newValue", default: item.intVal("value"))
+            }
             return draft.intVal("value", default: item.intVal("value"))
+        }
+        if let saved = store.appliedMoney(item) {
+            return saved.intVal("newValue", default: item.intVal("value"))
         }
         return item.intVal("value")
     }
@@ -166,10 +174,13 @@ struct MoneySectionView: View {
             "idx": item.intVal("idx"),
             "kind": item.str("kind")
         ]
-        entry["value"] = max(0, value)
+        entry["value"] = orig
+        entry["newValue"] = max(0, value)
         if let stacks { entry["stacks"] = stacks }
         if let repair { entry["repair"] = repair }
-        if value == orig && entry["stacks"] == nil && entry["repair"] == nil {
+        let saved = store.appliedMoney(item)
+        let savedValue = saved?["newValue"] != nil ? saved?.intVal("newValue") : nil
+        if value == orig && entry["stacks"] == nil && entry["repair"] == nil && (savedValue == nil || savedValue == orig) {
             store.drafts.money.removeValue(forKey: key)
         } else {
             store.drafts.money[key] = entry
@@ -366,7 +377,15 @@ struct GunsAmmoSectionView: View {
                         ForEach(Array(ammoRows.enumerated()), id: \.offset) { _, row in
                             let key = ammoKey(row)
                             let cap = max(row.intVal("max", default: 999), row.intVal("value"), 1)
-                            let cur = store.drafts.ammo[key]?.intVal("value") ?? row.intVal("value")
+                            let cur: Int = {
+                                if let draft = store.drafts.ammo[key] {
+                                    return draft["newValue"] != nil ? draft.intVal("newValue") : draft.intVal("value")
+                                }
+                                if let saved = store.appliedAmmo(row), saved["newValue"] != nil {
+                                    return saved.intVal("newValue")
+                                }
+                                return row.intVal("value")
+                            }()
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Text(row.str("label", default: row.str("type").capitalized))
@@ -457,14 +476,17 @@ struct GunsAmmoSectionView: View {
 
     private func setAmmo(row: [String: Any], value: Int) {
         let key = ammoKey(row)
-        if value == row.intVal("value") {
+        let savedAmmo = store.appliedAmmo(row)
+        let savedAmmoValue = savedAmmo?["newValue"] != nil ? savedAmmo?.intVal("newValue") : nil
+        if value == row.intVal("value") && (savedAmmoValue == nil || savedAmmoValue == row.intVal("value")) {
             store.drafts.ammo.removeValue(forKey: key)
         } else {
             store.drafts.ammo[key] = [
                 "inv": row.intVal("inv"),
                 "idx": row.intVal("idx"),
                 "type": row.str("type"),
-                "value": value
+                "value": row.intVal("value"),
+                "newValue": value
             ]
         }
     }

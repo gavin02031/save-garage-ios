@@ -375,7 +375,15 @@ struct StatsSectionView: View {
                                 let g = entry.str("group")
                                 let r = entry.intVal("row")
                                 let key = "\(g):\(r)"
-                                let cur = store.drafts.stats[key]?.doubleVal("value") ?? entry.doubleVal("value")
+                                let cur: Double = {
+                                    if let draft = store.drafts.stats[key] {
+                                        return draft["newValue"] != nil ? draft.doubleVal("newValue") : draft.doubleVal("value")
+                                    }
+                                    if let saved = store.appliedStat(group: g, row: r), saved["newValue"] != nil {
+                                        return saved.doubleVal("newValue")
+                                    }
+                                    return entry.doubleVal("value")
+                                }()
                                 let cap = max(entry.doubleVal("max", default: 100), cur, 1)
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack {
@@ -394,7 +402,11 @@ struct StatsSectionView: View {
                                                 store.drafts.stats[key] = [
                                                     "group": g,
                                                     "row": r,
-                                                    "value": Int(val.rounded())
+                                                    "base": entry.intVal("base"),
+                                                    "qual": entry.intVal("qual"),
+                                                    "owner": entry.intVal("owner"),
+                                                    "value": entry["value"] ?? 0,
+                                                    "newValue": Int(val.rounded())
                                                 ]
                                             }
                                         ),

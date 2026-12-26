@@ -3,6 +3,14 @@ import SwiftUI
 // MARK: - 14. All Stats Section
 
 struct AllStatsSectionView: View {
+    static func intAt(_ values: [Any], _ index: Int) -> Int {
+        guard index >= 0, index < values.count else { return 0 }
+        if let i = values[index] as? Int { return i }
+        if let n = values[index] as? NSNumber { return n.intValue }
+        if let s = values[index] as? String, let i = Int(s) { return i }
+        return 0
+    }
+
     @EnvironmentObject private var store: EditorStore
     @State private var search = ""
 
@@ -45,7 +53,15 @@ struct AllStatsSectionView: View {
                             ForEach(0..<min(values.count, 12), id: \.self) { rowIdx in
                                 let rowKey = "\(gKey):\(rowIdx)"
                                 let baseName = rowIdx < bases.count ? bases[rowIdx] : "Row \(rowIdx)"
-                                let currentStr = store.drafts.stats[rowKey]?.str("value") ?? "\(values[rowIdx])"
+                                let currentStr: String = {
+                                    if let draft = store.drafts.stats[rowKey] {
+                                        return draft["newValue"] != nil ? draft.str("newValue") : draft.str("value")
+                                    }
+                                    if let saved = store.appliedStat(group: gKey, row: rowIdx), saved["newValue"] != nil {
+                                        return saved.str("newValue")
+                                    }
+                                    return "\(values[rowIdx])"
+                                }()
                                 HStack {
                                     Text(baseName)
                                         .font(.caption.monospaced())
@@ -56,10 +72,17 @@ struct AllStatsSectionView: View {
                                         get: { currentStr },
                                         set: { newVal in
                                             if let num = Double(newVal) {
+                                                let bases = (group["base"] as? [Any]) ?? []
+                                                let quals = (group["qual"] as? [Any]) ?? []
+                                                let owners = (group["owner"] as? [Any]) ?? []
                                                 store.drafts.stats[rowKey] = [
                                                     "group": gKey,
                                                     "row": rowIdx,
-                                                    "value": newVal.contains(".") ? num : Int(num)
+                                                    "base": Self.intAt(bases, rowIdx),
+                                                    "qual": Self.intAt(quals, rowIdx),
+                                                    "owner": Self.intAt(owners, rowIdx),
+                                                    "value": values[rowIdx],
+                                                    "newValue": newVal.contains(".") ? num : Int(num)
                                                 ]
                                             }
                                         }
