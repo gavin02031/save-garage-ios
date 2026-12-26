@@ -76,7 +76,10 @@ struct GlassButtonStyle: ButtonStyle {
             .padding(.vertical, 14)
             .background {
                 if prominent {
+                    // Clip the sunset fill to the same rounded shape as the glass rim,
+                    // otherwise the gradient's square corners peek past the border.
                     LeonidaPalette.sunset
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 } else {
                     Color.clear
                 }

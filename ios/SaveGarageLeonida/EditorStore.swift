@@ -205,6 +205,8 @@ final class EditorStore: ObservableObject {
     @Published var allStatsData: [String: Any] = [:]
     @Published var saveDataSections: [[String: Any]] = []
     @Published var xboxBackups: [[String: Any]] = []
+    /// True only when several Xbox titles came back and none of them is Grand Theft Auto VI.
+    @Published var xboxNeedsTitleChoice = false
 
     // Busy / feedback state
     @Published var isBusy = false
@@ -574,10 +576,30 @@ final class EditorStore: ObservableObject {
                 applyState(state)
             }
 
-            // If multiple titles found and not yet connected, let the user confirm in UI
-            if !xboxConnected && !xboxGames.isEmpty {
-                statusBanner = "Select Grand Theft Auto VI below to continue."
-                return
+            xboxNeedsTitleChoice = false
+
+            // Sign-in lists the account's titles but does not connect cloud storage.
+            // Download requires that connection, which /api/xbox-cloud/confirm makes.
+            // Save Garage only offers Grand Theft Auto VI, so pick it automatically.
+            if !xboxConnected {
+                if let titleId = Self.gtaVITitleId(in: xboxGames) {
+                    busyMessage = "Connecting to Grand Theft Auto VI..."
+                    _ = try await api.postJSON(engine: engine, path: "/api/xbox-cloud/confirm", body: ["titleId": titleId])
+                    state = try await api.waitForJob(engine: engine) { [weak self] stage in
+                        self?.busyMessage = stage
+                    }
+                    applyState(state)
+                } else if xboxGames.count > 1 {
+                    xboxNeedsTitleChoice = true
+                    statusBanner = "Several Xbox titles were found and none was named Grand Theft Auto VI. Choose the game below."
+                    return
+                } else {
+                    throw EngineError.message("Grand Theft Auto VI was not found on this Xbox account.")
+                }
+            }
+
+            if !xboxConnected {
+                throw EngineError.message("Could not connect to Grand Theft Auto VI on Xbox Cloud.")
             }
 
             busyMessage = "Downloading Xbox Cloud saves..."
@@ -588,12 +610,48 @@ final class EditorStore: ObservableObject {
             applyState(state)
 
             let count = xboxSaves.count
-            statusBanner = count == 1
-                ? "Downloaded 1 GTA VI save from Xbox Cloud."
-                : "Downloaded \(count) GTA VI saves from Xbox Cloud."
+            if count == 0 {
+                statusBanner = "Connected to Xbox Cloud, but no GTA VI story saves were found."
+            } else {
+                statusBanner = count == 1
+                    ? "Downloaded 1 GTA VI save from Xbox Cloud."
+                    : "Downloaded \(count) GTA VI saves from Xbox Cloud."
+            }
         } catch {
             errorBanner = error.localizedDescription
         }
+    }
+
+
+    /// Save Garage's GTA VI title ID (engine/xbox_cloud/common.py GTA6_TITLE_ID).
+    static let gtaVITitleID = "2035456122"
+
+    /// Pick Grand Theft Auto VI from the titles sign-in returned.
+    /// Games are public as {id, name, inHistory}. Also accept titleId if a future payload uses that key.
+    static func gtaVITitleId(in games: [[String: Any]]) -> String? {
+        func titleId(_ game: [String: Any]) -> String {
+            let id = game.str("id")
+            if !id.isEmpty { return id }
+            return game.str("titleId", default: game.str("title_id"))
+        }
+        func titleName(_ game: [String: Any]) -> String {
+            game.str("name").lowercased().replacingOccurrences(of: " ", with: "")
+        }
+        if let match = games.first(where: { titleId($0) == gtaVITitleID }) {
+            return titleId(match)
+        }
+        if let match = games.first(where: {
+            let name = titleName($0)
+            return name.contains("grandtheftautovi") || name.contains("gtavi") || name == "gta6"
+        }) {
+            let id = titleId(match)
+            return id.isEmpty ? nil : id
+        }
+        if games.count == 1 {
+            let id = titleId(games[0])
+            return id.isEmpty ? nil : id
+        }
+        return nil
     }
 
     func xboxConfirmTitle(_ titleId: String, engine: EngineController) async {
@@ -608,6 +666,7 @@ final class EditorStore: ObservableObject {
                 self?.busyMessage = stage
             }
             applyState(state)
+            xboxNeedsTitleChoice = false
             await xboxDownloadOnly(engine: engine)
         } catch {
             errorBanner = error.localizedDescription

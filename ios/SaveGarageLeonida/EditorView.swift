@@ -50,7 +50,7 @@ struct XboxCloudView: View {
                             downloadAndUploadControls
                         }
 
-                        if !store.xboxConnected && store.xboxGames.count > 1 {
+                        if store.xboxNeedsTitleChoice && !store.xboxGames.isEmpty {
                             titlePickerCard
                         }
 
