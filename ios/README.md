@@ -42,4 +42,4 @@ The IPA is unsigned. Sign it with a development certificate, AltStore, SideStore
 1. Download `SaveGarage-iOS-unsigned.ipa` from the GitHub Actions run.
 2. Sign and sideload it.
 3. Open Save Garage, wait for the engine, import an Xbox save from Files, then edit.
-4. Export the edited save. To write it back to Xbox Cloud, use Save Garage on Windows.
+4. Sign in with Microsoft on the Xbox Cloud tab, then download, edit, and Send to Xbox from this iPhone or iPad. Files export stays available if you want a local copy.

@@ -1637,6 +1637,27 @@
     const said = e.detail || (!e.code && e.message ? `${e.name || 'Error'}: ${String(e.message).slice(0, 200)}` : '');
     p.raw = ['Error code: ' + raw, e.part ? 'Part: ' + e.part + (e.field ? ' (' + e.field + ')' : '') : '', said,
       ...(Array.isArray(e.log) ? e.log.map(l => typeof l === 'string' ? l : l?.m || '') : [])].filter(Boolean).join('\n');
+    if (ctx.os === 'ios' && /^xbox_/.test(raw)) {
+      const iosCards = {
+        xbox_signed_out: {title: 'Sign in with Microsoft', why: 'Save Garage needs a Microsoft sign-in on this iPhone or iPad before it can reach Xbox Cloud.', steps: ['Sign in with Microsoft.', 'Check the Xbox account.', 'Try again.']},
+        xbox_account_changed: {title: 'This Xbox account changed', why: 'The Microsoft sign-in on this device is now a different Xbox account.', steps: ['Go back to Sign in.', 'Check the account again.']},
+        xbox_broker_closed: {title: 'Xbox Cloud sign-in stopped', why: 'Save Garage could not finish the Xbox Live sign-in on this iPhone or iPad.', steps: ['Sign in with Microsoft again.', 'Try again.']},
+        xbox_signin_expired: {title: 'Microsoft sign-in ran out', why: 'The Microsoft sign-in on this iPhone or iPad expired.', steps: ['Sign in with Microsoft again.', 'Try again.']},
+        xbox_game_not_played: {why: 'Save Garage checked the Xbox account signed in on this iPhone or iPad. It didn’t find GTA VI in the account’s Xbox game history, and Xbox cloud storage has no GTA VI saves for it.', steps: ['Check the account below. It must be the one you play GTA VI on.', 'If it isn’t, sign out and sign in with Microsoft using the account you play GTA VI on.', 'If it is the right account, start GTA VI on your Xbox while online, save once, go to Home and wait a minute, then choose Check Xbox account again.']},
+        xbox_cloud_failed: {steps: ['Sign in with Microsoft again.', 'Close Save Garage, open it again, then try again.']},
+        xbox_app_not_found: {title: 'Sign in with Microsoft', why: 'Xbox Cloud on this iPhone or iPad uses Microsoft sign-in, not the Windows Xbox app.', steps: ['Sign in with Microsoft.', 'Try again.']},
+        xbox_app_missing: {title: 'Sign in with Microsoft', why: 'Xbox Cloud on this iPhone or iPad uses Microsoft sign-in, not the Windows Xbox app.', steps: ['Sign in with Microsoft.', 'Try again.']},
+        xbox_helper_failed: {title: 'Xbox Cloud sign-in didn’t start', why: 'Save Garage could not finish Microsoft sign-in on this iPhone or iPad.', steps: ['Sign in with Microsoft again.', 'Try again.']},
+        xbox_gaming_services: {title: 'Sign in with Microsoft again', why: 'Xbox Cloud on this iPhone or iPad uses Microsoft sign-in.', steps: ['Sign in with Microsoft.', 'Try again.']}
+      };
+      const ios = iosCards[raw];
+      if (ios) {
+        if (ios.title) p.title = ios.title;
+        if (ios.why) p.why = ios.why;
+        if (ios.steps) p.steps = ios.steps;
+        if (p.fix?.xboxAct === 'app') p.fix = {xbox: 'signin', label: 'Go to Sign in'};
+      }
+    }
     return p;
   }
   const LIMIT_CODES_PB = ['key_rate_limited', 'garlic_rate_limited'];
@@ -3220,12 +3241,16 @@
   // the way back onto an Xbox, as it is for this page: on Windows (on the PC itself) the Xbox cloud transfer,
   // elsewhere only a pointer to it
   const XBOX_BACK_HERE = 'To send an edited save back to your Xbox, use the Xbox cloud transfer on this PC: on the Connect step, click Choose your console, then Xbox Series X|S.';
+  const XBOX_BACK_IOS = 'To send an edited save back to your Xbox, sign in with Microsoft on this iPhone or iPad, download the cloud saves, edit them, and Send to Xbox.';
   const XBOX_BACK_ELSEWHERE = 'Saves can go back onto an Xbox console only with the Xbox cloud transfer, which works only in Save Garage on Windows, on the PC itself. Xbox cloud storage refuses uploads from other apps.';
   const xboxBackHere = () => window.SGPlatformChoice?.isSupported() === true;
-  const xboxBack = () => xboxBackHere()
+  const xboxBackText = () => isIOSHost() ? XBOX_BACK_IOS : (xboxBackHere()
     ? 'These files can’t go onto an Xbox console by themselves, because Xbox cloud storage refuses uploads from other apps. ' + XBOX_BACK_HERE
-    : XBOX_BACK_ELSEWHERE;
-  const xboxOneWay = () => xboxBackHere()
+    : XBOX_BACK_ELSEWHERE);
+  const xboxBack = () => xboxBackText();
+  const xboxOneWay = () => isIOSHost()
+    ? 'From an Xbox to a PS5 is one way here, because Xbox cloud storage refuses uploads from other apps. ' + XBOX_BACK_IOS
+    : xboxBackHere()
     ? 'From an Xbox to a PS5 is one way here, because Xbox cloud storage refuses uploads from other apps. ' + XBOX_BACK_HERE
     : XBOX_BACK_ELSEWHERE + ' So here, from an Xbox to a PS5 is one way.';
 
@@ -4085,7 +4110,7 @@
   // PS5's and Open a save file's, as before, and one line says why there is no Xbox. A choice of Xbox kept in this
   // browser (SGPlatformChoice.wantedXbox) is not used there: the same line says so, in a callout
   const XBOX_NEEDS_WIN = 'Xbox saves need Save Garage on Windows (it uses the Xbox app).';
-  const XBOX_NEEDS_WIN_IOS = 'Xbox Cloud download and upload need Save Garage on Windows, because they use the Xbox app’s request signing. On this iPhone or iPad you can open an Xbox save file, edit it, and export it.';
+  const XBOX_NEEDS_WIN_IOS = 'Sign in with Microsoft on this iPhone or iPad, download your Xbox cloud saves, edit every tab, and Send to Xbox.';
   const isIOSHost = () => {
     try {
       const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';

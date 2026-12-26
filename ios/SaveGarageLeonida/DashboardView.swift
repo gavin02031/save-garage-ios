@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct HomeView: View {
     @EnvironmentObject private var library: SaveLibrary
     @EnvironmentObject private var engine: EngineController
+    @EnvironmentObject private var xbox: XboxLiveAuth
     @Binding var selection: Int
     @State private var importing = false
     @State private var importingKeys = false
@@ -25,7 +26,7 @@ struct HomeView: View {
                             Text("Edit GTA VI Xbox story saves on this iPhone or iPad with the same engine as the desktop app.")
                                 .foregroundStyle(LeonidaPalette.haze)
                         }
-                        .padding(.top, 12)
+                        .padding(.top, 4)
 
                         GlassPanel {
                             HStack {
@@ -90,16 +91,27 @@ struct HomeView: View {
                                 Label("Xbox Cloud", systemImage: "cloud.fill")
                                     .font(.headline)
                                     .foregroundStyle(LeonidaPalette.flamingo)
-                                Text("Download and upload of Xbox Cloud saves still need Save Garage on Windows, because Microsoft signs those requests inside the Xbox app. On this device you can import a save, edit every tab, keep backups, and export the edited files.")
+                                Text(xbox.signedIn ? xbox.status : "Not signed in")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(xbox.signedIn ? LeonidaPalette.lagoon : LeonidaPalette.flamingo)
+                                Text("Sign in with Microsoft, download your GTA VI cloud saves, edit every tab, and Send to Xbox from this iPhone or iPad.")
                                     .font(.footnote)
                                     .foregroundStyle(LeonidaPalette.haze)
+                                Button {
+                                    selection = 3
+                                } label: {
+                                    Label(xbox.signedIn ? "Open Xbox Cloud" : "Sign in on Xbox Cloud", systemImage: "cloud.fill")
+                                }
+                                .buttonStyle(GlassButtonStyle(prominent: true))
                             }
                         }
                     }
                     .padding(20)
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("Garage")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
             .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .item, .folder, .zip], allowsMultipleSelection: true) { result in
                 if case .success(let urls) = result { library.importFiles(urls) }
                 if case .failure(let error) = result { library.errorMessage = error.localizedDescription }

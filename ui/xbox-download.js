@@ -143,7 +143,7 @@
       const out=await bridge.request('/api/xbox-cloud/putback',{confirmed:true,backup:id,containers:names});
       await waitJob(out.job);
       ticked[id]=[];
-    } catch(e){message=errors[e.code]||e.message;failure=fail(e);}
+    } catch(e){message=errorFor(e.code)||e.message;failure=fail(e);}
     finally{requestPending=false;keptRev='';bridge.refresh();}
   }
   function localPanel() {
@@ -177,22 +177,24 @@
     </div>`;
   }
   // Step 1: what this is, before anything happens. Nothing is contacted until "Check Xbox account" on step 2.
+  const iosHost = () => cloud().iosHost === true || document.documentElement.classList.contains('sg-ios');
   function intro() {
+    const ios = iosHost();
     return `<section class="title-card st3-head"><span class="step-chips st3-xwhere"><span class="st3-here">You are here:</span> <span class="chip">Step 1 of 6</span></span><h1>Xbox cloud saves</h1>
-      <p class="sgxb-tags"><span class="risk"><svg aria-hidden="true"><use href="#i-sign-caution"/></svg>Windows only, tested by players</span></p>
-      <p>Sign in to the Xbox app on this Windows PC. Your console does not need to be connected to this computer.</p>
+      <p class="sgxb-tags"><span class="risk"><svg aria-hidden="true"><use href="#i-sign-caution"/></svg>${ios ? 'On this device, tested by players' : 'Windows only, tested by players'}</span></p>
+      <p>${ios ? 'Sign in with Microsoft on this iPhone or iPad. Your console does not need to be connected to this device.' : 'Sign in to the Xbox app on this Windows PC. Your console does not need to be connected to this computer.'}</p>
       <p>Close the game on Xbox and wait for cloud synchronisation before downloading or sending saves.</p>
       <details class="other-save adv st3-fold"><summary>${ic('chevron-down')}Who tested this</summary><div class="adv-body"><p class="note">Tested on Xbox by players: LotteWS on an Xbox Series X; NeoK182 on Windows x64, whose money edits and 1010 x Grotti Collab re-offer worked; jays8043, whose 1010 x Grotti Collab event worked through the send-back to Xbox; ViolenTech, whose heavily edited PS5 save (100% story, body changes, outfits, the Vicki look) loaded on a stock Xbox through Open a save from this computer; and other players who report that it works.</p></div></details></section>
       <div class="panel sgxb-about st3-ready">
         <h2 class="st3-ready-h">Before you start</h2>
         <ul>
-          <li>Save Garage uses the Xbox app’s own sign-in on this PC to read and replace GTA VI’s cloud saves. Microsoft doesn’t offer this to other apps, so it may stop working at any time.</li>
+          <li>${ios ? 'Save Garage signs in with Microsoft on this iPhone or iPad to read and replace GTA VI’s cloud saves. Microsoft doesn’t offer this to other apps, so it may stop working at any time.' : 'Save Garage uses the Xbox app’s own sign-in on this PC to read and replace GTA VI’s cloud saves. Microsoft doesn’t offer this to other apps, so it may stop working at any time.'}</li>
           <li>Only Microsoft is contacted: Save Garage reads your gamertag, finds GTA VI in your game history, and downloads or replaces GTA VI’s cloud saves. No password, token or other game’s saves are read or kept.</li>
           <li>Sending replaces your GTA VI cloud saves. Save Garage downloads a fresh backup of them first, and Restore backup puts them back.</li>
           <li>Known not to work on Xbox yet: 9,999 sticky bombs, and storing a police vehicle.</li>
         </ul>
         <p class="note">Keep a copy of your save before you send it back.</p>
-        <div class="row">${button('app','Open Xbox app')}${button('next','Continue')}</div>
+        <div class="row">${ios ? '' : button('app','Open Xbox app')}${button('next','Continue')}</div>
       </div>${bridge.vodka?.()||''}`;
   }
   // Why Send to Xbox has nothing to send, in plain words, or '' when it has (1.53.0; Discord, 6 Dec 2026: "FAIL
@@ -267,9 +269,9 @@
     // Try again: what failed, again (the action that set failure, else the failed job's kind); never for a place error
     const act = err ? null : failure ? lastAction : jobErr ? j.kind.slice(5) : null;
     const retry = RETRYABLE.includes(act) ? [act, 'Try again'] : null;
-    if(!P)return `<p class="sgxb-status sgxb-status--error" role="alert">${ic('danger')}${esc(errors[e.code]||message||errors.xbox_cloud_failed)}</p>${errorDetails()}${keys}`;
-    // os: the engine's (the Xbox flow runs only on Windows: cloud().supported), for the steps only Windows has (#264)
-    return P.card(e,{level,ctx:{kind:'xbox',retry,os:cloud().supported?'win':'',errText:c=>errors[c]||bridge?.errText?.(c)||(c==='xbox_cloud_failed'&&message)||errors.xbox_cloud_failed}})+keys;
+    if(!P)return `<p class="sgxb-status sgxb-status--error" role="alert">${ic('danger')}${esc(errorFor(e.code)||message||errorFor('xbox_cloud_failed'))}</p>${errorDetails()}${keys}`;
+    // os: Windows steps stay on Windows. On iPhone and iPad the Xbox flow is on-device, so those cards must not say the Xbox app is required.
+    return P.card(e,{level,ctx:{kind:'xbox',retry,os:iosHost()?'ios':(cloud().supported?'win':''),errText:c=>errorFor(c)||bridge?.errText?.(c)||(c==='xbox_cloud_failed'&&message)||errorFor('xbox_cloud_failed')}})+keys;
   }
   // whether what failed was the key file: an action that downloaded it (failure.keys, set in perform and loadKeys), a
   // key file code, or an editor job whose key download Windows stopped, while the key file still isn't set up
@@ -282,7 +284,7 @@
   function errorText() {
     if(message)return message;
     const j=state.job;
-    if(j?.kind?.startsWith('xbox-')&&j.status==='error')return errors[j.error?.code]||errors.xbox_cloud_failed;
+    if(j?.kind?.startsWith('xbox-')&&j.status==='error')return errorFor(j.error?.code)||errorFor('xbox_cloud_failed');
     return '';
   }
   function renderInto(main) {
@@ -324,7 +326,7 @@
         if(action==='confirm'&&step===origin)go('download');
         if(action==='editor'&&step===origin)go('edit');
       }
-    } catch(e){message=errors[e.code]||e.message||errors.xbox_cloud_failed;failure={...fail(e),keys:fetchesKeys};}
+    } catch(e){message=errorFor(e.code)||e.message||errorFor('xbox_cloud_failed');failure={...fail(e),keys:fetchesKeys};}
     finally{requestPending=false;bridge.refresh();}
   }
   // Load the file myself (1.57.0, GitHub #209, #285): the key file the player saved from the browser, sent as the
@@ -375,14 +377,22 @@
     finally{requestPending=false;bridge.refresh();}
   }
   // a code's text: the Xbox flow's own, else the page's (bridge.errText: the platform and file errors of Open a save)
-  const errText = e => errors[e?.code] || bridge?.errText?.(e?.code) || e?.message || errors.xbox_cloud_failed;
+  const iosErrors = {
+    xbox_windows_required: 'Sign in with Microsoft on this iPhone or iPad to use Xbox Cloud.',
+    xbox_cloud_failed: 'The Xbox cloud step failed. Sign in with Microsoft again, then try again.',
+    xbox_signed_out: 'Sign in with Microsoft on this iPhone or iPad, then try again.',
+    xbox_game_not_played: 'GTA VI isn’t in this Xbox account’s game history, and its cloud has no GTA VI saves. Sign in with the account you play GTA VI on, then choose Check Xbox account again.',
+    xbox_cloud_not_found: 'Xbox cloud storage has no GTA VI saves for this account yet. On your Xbox, start GTA VI while online and save once, go to Home and wait a minute, then choose Check Xbox account again.'
+  };
+  const errorFor = code => (iosHost() && iosErrors[code]) || errors[code];
+  const errText = e => errorFor(e?.code) || bridge?.errText?.(e?.code) || e?.message || errorFor('xbox_cloud_failed');
   async function waitJob(id) {
     while(true) {
       await new Promise(r=>setTimeout(r,300));
       const st=await bridge.request('/api/state');update(st);
       if(st.job.id!==id)throw new Error('The operation changed. Check its result before retrying.');
       if(st.job.status==='running')continue;
-      if(st.job.status!=='done'){const e=new Error(errors[st.job.error?.code]||errors.xbox_cloud_failed);e.code=st.job.error?.code;e.detail=st.job.error?.detail;e.log=st.job.log;throw e;}
+      if(st.job.status!=='done'){const e=new Error(errorFor(st.job.error?.code)||errorFor('xbox_cloud_failed'));e.code=st.job.error?.code;e.detail=st.job.error?.detail;e.log=st.job.log;throw e;}
       return;
     }
   }
@@ -397,7 +407,7 @@
       if(!restore&&cloud().editorActive)await bridge.save();
       const out=await bridge.request('/api/xbox-cloud/'+(restore?'restore':'upload'),{confirmed:true});
       await waitJob(out.job);
-    } catch(e){message=errors[e.code]||e.message;failure=fail(e);}
+    } catch(e){message=errorFor(e.code)||e.message;failure=fail(e);}
     finally{requestPending=false;bridge.refresh();}
   }
   const errors={

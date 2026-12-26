@@ -7,39 +7,44 @@ struct EditorContainerView: View {
     @EnvironmentObject private var library: SaveLibrary
 
     var body: some View {
-        ZStack {
-            LeonidaBackground()
-            switch engine.phase {
-            case .ready:
-                if let url = engine.launchURL {
-                    EditorWebView(url: url, token: engine.token, pending: engine.pendingOpen)
-                        .ignoresSafeArea(edges: .bottom)
-                }
-            case .failed(let message):
-                VStack(spacing: 16) {
+        NavigationStack {
+            ZStack {
+                LeonidaBackground()
+                switch engine.phase {
+                case .ready:
+                    if let url = engine.launchURL {
+                        EditorWebView(url: url, token: engine.token, pending: engine.pendingOpen)
+                            .ignoresSafeArea(edges: .bottom)
+                    }
+                case .failed(let message):
+                    VStack(spacing: 16) {
+                        GlassPanel {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Editor unavailable")
+                                    .font(.title2.weight(.bold))
+                                    .foregroundStyle(LeonidaPalette.shell)
+                                Text(message)
+                                    .foregroundStyle(LeonidaPalette.haze)
+                            }
+                        }
+                        Button("Try again") { Task { await engine.start() } }
+                            .buttonStyle(GlassButtonStyle(prominent: true))
+                    }
+                    .padding(20)
+                default:
                     GlassPanel {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Editor unavailable")
-                                .font(.title2.weight(.bold))
+                        VStack(spacing: 12) {
+                            ProgressView().tint(LeonidaPalette.magenta)
+                            Text("Starting the Save Garage engine")
                                 .foregroundStyle(LeonidaPalette.shell)
-                            Text(message)
-                                .foregroundStyle(LeonidaPalette.haze)
                         }
                     }
-                    Button("Try again") { Task { await engine.start() } }
-                        .buttonStyle(GlassButtonStyle(prominent: true))
+                    .padding(20)
                 }
-                .padding(20)
-            default:
-                GlassPanel {
-                    VStack(spacing: 12) {
-                        ProgressView().tint(LeonidaPalette.magenta)
-                        Text("Starting the Save Garage engine")
-                            .foregroundStyle(LeonidaPalette.shell)
-                    }
-                }
-                .padding(20)
             }
+            .navigationTitle("Editor")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         }
     }
 }

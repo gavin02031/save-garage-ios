@@ -23,7 +23,7 @@ struct XboxCloudView: View {
                             Text("Sign in with Microsoft, download your GTA VI cloud saves, edit them, and send them back from this iPhone or iPad.")
                                 .foregroundStyle(LeonidaPalette.haze)
                         }
-                        .padding(.top, 12)
+                        .padding(.top, 4)
 
                         GlassPanel {
                             HStack(spacing: 12) {
