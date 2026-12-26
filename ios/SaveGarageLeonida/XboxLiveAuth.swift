@@ -1,11 +1,10 @@
-import AuthenticationServices
 import CryptoKit
 import Foundation
 import Security
-import UIKit
+import WebKit
 
 @MainActor
-final class XboxLiveAuth: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
+final class XboxLiveAuth: ObservableObject {
     static let clientId = "000000004C12AE6F"
     static let redirect = "https://login.live.com/oauth20_desktop.srf"
     static let scope = "service::user.auth.xboxlive.com::MBI_SSL"
@@ -13,16 +12,10 @@ final class XboxLiveAuth: NSObject, ObservableObject, ASWebAuthenticationPresent
     @Published private(set) var signedIn = false
     @Published private(set) var status = "Not signed in"
     @Published var errorMessage: String?
+    @Published var signInRequest: MicrosoftSignInRequest?
 
-    private var session: ASWebAuthenticationSession?
+    private var signInContinuation: CheckedContinuation<URL, Error>?
     private let keychainService = "dev.savegarage.xboxlive"
-
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first { $0.isKeyWindow } ?? ASPresentationAnchor()
-    }
 
     func restore(engine: EngineController) async {
         guard let refresh = readKeychain("refresh") else { return }
@@ -61,11 +54,30 @@ final class XboxLiveAuth: NSObject, ObservableObject, ASWebAuthenticationPresent
     }
 
     func signOut(engine: EngineController) async {
+        cancelSignIn()
         deleteKeychain("refresh")
         deleteKeychain("access")
+        await Self.clearMicrosoftCookies()
         _ = try? await engine.postXboxCloud(action: "iosout")
         signedIn = false
         status = "Not signed in"
+    }
+
+    func completeSignIn(_ url: URL) {
+        finishSignIn(.success(url))
+        signInRequest = nil
+    }
+
+    func cancelSignIn() {
+        guard signInContinuation != nil else { return }
+        finishSignIn(.failure(EngineError.message("Sign-in was cancelled.")))
+        signInRequest = nil
+    }
+
+    static func isDesktopRedirect(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        let liveHost = host == "login.live.com" || host.hasSuffix(".login.live.com")
+        return liveHost && url.path.lowercased() == "/oauth20_desktop.srf"
     }
 
     private struct Tokens {
@@ -83,31 +95,34 @@ final class XboxLiveAuth: NSObject, ObservableObject, ASWebAuthenticationPresent
             URLQueryItem(name: "code_challenge", value: Self.pkceChallenge(verifier)),
             URLQueryItem(name: "code_challenge_method", value: "S256")
         ]
-        let callback = try await startSession(url: parts.url!)
-        guard let code = URLComponents(url: callback, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "code" })?.value else {
+        guard let url = parts.url else {
+            throw EngineError.message("Could not start Microsoft sign-in.")
+        }
+        let callback = try await presentSignIn(url: url)
+        if let error = Self.callbackValue(callback, "error") {
+            let detail = Self.callbackValue(callback, "error_description") ?? error
+            throw EngineError.message(detail)
+        }
+        guard let code = Self.callbackValue(callback, "code"), !code.isEmpty else {
             throw EngineError.message("Microsoft did not return a sign-in code.")
         }
         return try await exchange(code: code, verifier: verifier)
     }
 
-    private func startSession(url: URL) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            let finish: (URL?, Error?) -> Void = { callback, error in
-                if let callback { continuation.resume(returning: callback) }
-                else { continuation.resume(throwing: error ?? EngineError.message("Sign-in was cancelled.")) }
-            }
-            if #available(iOS 17.4, *) {
-                session = ASWebAuthenticationSession(url: url, callback: .https(host: "login.live.com", path: "/oauth20_desktop.srf"), completionHandler: finish)
-            } else {
-                session = ASWebAuthenticationSession(url: url, callbackURLScheme: "savegarage", completionHandler: finish)
-            }
-            session?.presentationContextProvider = self
-            session?.prefersEphemeralWebBrowserSession = false
-            if session?.start() != true {
-                continuation.resume(throwing: EngineError.message("Could not start Microsoft sign-in."))
-            }
+    private func presentSignIn(url: URL) async throws -> URL {
+        if signInContinuation != nil {
+            cancelSignIn()
         }
+        return try await withCheckedThrowingContinuation { continuation in
+            signInContinuation = continuation
+            signInRequest = MicrosoftSignInRequest(url: url)
+        }
+    }
+
+    private func finishSignIn(_ result: Result<URL, Error>) {
+        guard let continuation = signInContinuation else { return }
+        signInContinuation = nil
+        continuation.resume(with: result)
     }
 
     private func exchange(code: String, verifier: String) async throws -> Tokens {
@@ -153,6 +168,17 @@ final class XboxLiveAuth: NSObject, ObservableObject, ASWebAuthenticationPresent
         if let refresh = tokens.refresh { writeKeychain("refresh", refresh) }
     }
 
+    static func callbackValue(_ url: URL, _ name: String) -> String? {
+        if let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == name })?.value, !value.isEmpty {
+            return value
+        }
+        guard let fragment = url.fragment, !fragment.isEmpty else { return nil }
+        var parts = URLComponents()
+        parts.query = fragment.hasPrefix("?") ? String(fragment.dropFirst()) : fragment
+        return parts.queryItems?.first(where: { $0.name == name })?.value
+    }
+
     private static func pkceVerifier() -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
@@ -168,6 +194,17 @@ final class XboxLiveAuth: NSObject, ObservableObject, ASWebAuthenticationPresent
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
+    }
+
+    private static func clearMicrosoftCookies() async {
+        let store = WKWebsiteDataStore.default()
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let records = await store.dataRecords(ofTypes: types)
+        let doomed = records.filter { record in
+            let name = record.displayName.lowercased()
+            return name.contains("live.com") || name.contains("microsoftonline.com")
+        }
+        await store.removeData(ofTypes: types, for: doomed)
     }
 
     private func writeKeychain(_ account: String, _ value: String) {

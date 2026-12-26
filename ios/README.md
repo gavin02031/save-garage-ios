@@ -18,7 +18,7 @@ Native SwiftUI shell around the real Save Garage 1.69.1 engine. The app starts C
 
 ## Xbox Cloud boundary
 
-On iPhone and iPad, Save Garage signs in with Microsoft (`ASWebAuthenticationSession`), completes the Xbox Live user/device/XSTS chain, and signs Title Hub and Connected Storage requests with an ECDSA P-256 key. That is the same HTTPS API the Windows app uses after the Xbox app signs a request. Refresh tokens stay in the iOS Keychain. Files export remains available if a send fails.
+On iPhone and iPad, Save Garage signs in with Microsoft in an in-app `WKWebView` sheet, completes the Xbox Live user/device/XSTS chain, and signs Title Hub and Connected Storage requests with an ECDSA P-256 key. The sheet captures `https://login.live.com/oauth20_desktop.srf`, so sideloaded builds do not need Associated Domains. That is the same HTTPS API the Windows app uses after the Xbox app signs a request. Refresh tokens stay in the iOS Keychain. Files export remains available if a send fails.
 
 GarlicSaves sign-in, key-file load, backups and workspaces that are HTTP/file based run on device.
 

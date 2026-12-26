@@ -40,6 +40,7 @@ struct SaveGarageApp: App {
 
 struct RootView: View {
     @EnvironmentObject private var engine: EngineController
+    @EnvironmentObject private var xbox: XboxLiveAuth
     @State private var selection = 0
 
     var body: some View {
@@ -59,5 +60,14 @@ struct RootView: View {
         }
         .tint(LeonidaPalette.magenta)
         .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+        .sheet(item: $xbox.signInRequest, onDismiss: {
+            xbox.cancelSignIn()
+        }) { request in
+            MicrosoftSignInSheet(
+                url: request.url,
+                onComplete: { xbox.completeSignIn($0) },
+                onCancel: { xbox.cancelSignIn() }
+            )
+        }
     }
 }
