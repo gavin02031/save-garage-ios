@@ -100,13 +100,18 @@ def needs_grant(cfg):
 
 
 GRANT_RE = re.compile(r'[0-9]{10}\.[A-Za-z0-9_-]{22}\Z')
+# GitHub #606: this server's own address for the models kept on this computer (engine/assetcache.py), by the host the
+# page was opened at (app.py checks it against OK_HOSTS before it gets here)
+LOCAL_BASE = re.compile(r'^http://[A-Za-z0-9.-]{1,253}(?::[0-9]{2,5})?/assets3d-local/$')
 
 
-def index(cfg, grant=None):
+def index(cfg, grant=None, local_base=None):
     """GET /api/models3d: where the Save Garage 3D models are ('' when off), and (when on) where each character's
     wardrobe manifest is under that address. grant (assetgrant.Grants.get, for the default address only): with one,
     the address is under it and 'gate' is {'state': 'ok', 'expires', 'renewAt'} (the page asks again after renewAt);
-    without, the plain address and 'gate' {'state': why}. None: no grant asked (another address, or the grant off)."""
+    without, the plain address and 'gate' {'state': why}. None: no grant asked (another address, or the grant off).
+    local_base (GitHub #606, config.json "models3d": {"cache": true}): this server's /assets3d-local/ address, used in
+    place of the grant's only when there is a valid grant; 'cache' then says so."""
     base = settings(cfg)['assetsBase']
     assets = {'base': base, 'default': DEFAULT_ASSETS}
     if base == DEFAULT_ASSETS and isinstance(grant, dict):
@@ -117,6 +122,10 @@ def index(cfg, grant=None):
                               'renewAt': int(grant.get('renewAt') or 0)}
         else:
             assets['gate'] = {'state': str(grant.get('state') or 'unavailable')[:20]}
+    if local_base and assets.get('gate', {}).get('state') == 'ok' and LOCAL_BASE.match(local_base):
+        # GitHub #606: only under a valid grant, the same files read through this server and kept on this computer
+        assets['base'] = base = local_base
+        assets['cache'] = True
     if base:
         assets['wardrobe'] = dict(WARDROBE)
         assets['npc'] = NPC
@@ -170,7 +179,8 @@ def page_csp(html, cfg):
     invite is alive, so the Join Discord links can fail over to the older invite; nothing about the player or their save
     is sent), plus the Save Garage assets origin while 3D is on. Styles allow inline style attributes (the page sets a
     few); pictures may be data: or blob: URLs, or the assets origin's (the 3D editor's garment pictures). No workers,
-    plugins, frames or other base."""
+    plugins, frames or other base. No form is ever submitted (form-action 'none'): the page's forms are all handled by
+    its own script, which stops the submit, so a form that markup put into the page can't post to the API."""
     import base64
     import hashlib
     hashes = ["'sha256-%s'" % base64.b64encode(hashlib.sha256(m.group(1)).digest()).decode()
@@ -184,4 +194,4 @@ def page_csp(html, cfg):
         "default-src 'self'", 'script-src ' + ' '.join(["'self'"] + hashes),
         "style-src 'self' 'unsafe-inline'", 'img-src ' + ' '.join(img), "font-src 'self'",
         'connect-src ' + ' '.join(connect), "media-src 'self'", "worker-src 'none'", "object-src 'none'", "base-uri 'none'",
-        "form-action 'self'", "frame-ancestors 'none'"])
+        "form-action 'none'", "frame-ancestors 'none'"])

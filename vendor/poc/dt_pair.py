@@ -93,6 +93,17 @@ def is_virtual_adapter(name):
     return low.startswith(_VIRTUAL_ADAPTER_PREFIXES) or any(word in low for word in _VIRTUAL_ADAPTER_WORDS)
 
 
+def _advertisable(ip):
+    """Whether an IPv4 address can be given to the PS5 to connect back to: a real LAN address, not loopback (127.x),
+    link-local/APIPA (169.254.x), the unspecified 0.0.0.0, a multicast or a reserved one. A private LAN address
+    (192.168.x, 10.x, 172.16-31.x) is advertisable: that is the normal case, the address the PS5 is told to dial."""
+    try:
+        addr = ipaddress.IPv4Address(ip)
+    except (ipaddress.AddressValueError, ValueError):
+        return False
+    return not (addr.is_loopback or addr.is_link_local or addr.is_unspecified or addr.is_multicast or addr.is_reserved)
+
+
 def local_candidates():
     """[(adapter name, IPv4 address, netmask)] this computer has, loopback left out; [] when the interfaces can't be
     read. The same getifaddrs()/psutil source the send-back uses (vendor/poc/dt_source.py)."""
@@ -108,7 +119,7 @@ def local_candidates():
     found = []
     for name, rows in groups.items():
         for a in rows:
-            if a.family == socket.AF_INET and a.address and not a.address.startswith("127."):
+            if a.family == socket.AF_INET and a.address and _advertisable(a.address):
                 found.append((name, a.address, a.netmask))
     return found
 
@@ -126,6 +137,15 @@ def choose_bind_ip(candidates, ps5_ip, routed_ip):
         console = ipaddress.IPv4Address(ps5_ip)
     except (ipaddress.AddressValueError, ValueError):
         console = None
+    # Never advertise a loopback/link-local address to a PS5 that is itself on a real LAN (GitHub #333/#466: a real
+    # console is never at 127.x or 169.254.x, so such an address can only be an unreachable virtual/APIPA one). When the
+    # console IS loopback/link-local (a same-machine test or a direct-cable APIPA link) that family is how it is reached,
+    # so the guard stands down and the routing table's answer is kept.
+    real_console = _advertisable(ps5_ip)
+    if routed_ip and real_console and not _advertisable(routed_ip):
+        routed_ip = None
+    if real_console:
+        candidates = [row for row in candidates if _advertisable(row[1])]
     on_subnet = []
     if console is not None:
         for name, ip, mask in candidates:
@@ -174,6 +194,19 @@ def choose_local_ipv4(ps5_ip):
         routed = None
     return choose_bind_ip(local_candidates(), ps5_ip, routed)
 
+
+def _recv_discovery(sock, default_ip, pinned):
+    if hasattr(sock, "recvmsg") and hasattr(socket, "IP_PKTINFO"):
+        pkt, anc, _, addr = sock.recvmsg(4096, 1024)
+        if not pinned:
+            for lvl, ctype, cdata in anc:
+                if lvl == socket.IPPROTO_IP and ctype == socket.IP_PKTINFO and len(cdata) >= 12:
+                    dst = socket.inet_ntoa(cdata[8:12])
+                    if dst and not dst.startswith(("0.", "127.", "255.")):
+                        return pkt, addr, dst
+        return pkt, addr, default_ip
+    pkt, addr = sock.recvfrom(4096)
+    return pkt, addr, default_ip
 
 def discovery_reply(command, bind_ip, system_version, command_port):
     common = (
@@ -390,9 +423,12 @@ def pair(options, discovery_port=1006, command_port=1004, bind_ip=None):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as discovery, \
          socket.socket(socket.AF_INET, socket.SOCK_STREAM) as command:
         discovery.bind(("0.0.0.0", discovery_port))
+        if hasattr(socket, "IP_PKTINFO"):
+            try: discovery.setsockopt(socket.IPPROTO_IP, socket.IP_PKTINFO, 1)
+            except OSError: pass
         # macOS lets a normal user bind ports below 1024 only on the wildcard
         # address. The accept loop below already drops non-PS5 peers.
-        command.bind(("0.0.0.0" if sys.platform == "darwin" else bind_ip, command_port))
+        command.bind((bind_ip if options.get("bindIp") else "0.0.0.0", command_port))
         command.listen(1)
         drop_privileges_from_environment()
         announcers = []
@@ -436,13 +472,13 @@ def pair(options, discovery_port=1006, command_port=1004, bind_ip=None):
                 for ready in readable:
                     if ready is discovery:
                         try:
-                            packet, address = discovery.recvfrom(4096)
+                            packet, address, reply_ip = _recv_discovery(discovery, bind_ip, options.get("bindIp"))
                         except ConnectionResetError:    # Windows: an announcement's "port unreachable" (send_past_resets)
                             continue
                         if address[0] != ps5_ip:
                             continue
                         request = packet.split(b" ", 1)[0]
-                        reply = discovery_reply(request, bind_ip, system_version, command_port)
+                        reply = discovery_reply(request, reply_ip, system_version, command_port)
                         if reply is not None:
                             send_past_resets(discovery, reply, address)
                             if not searched:
@@ -460,7 +496,7 @@ def pair(options, discovery_port=1006, command_port=1004, bind_ip=None):
                                     asked_said = True
                                     # no "connected" here: job_pair moves to pair_reading on a status line with it
                                     emit("status", message=f"PS5 asked where to connect; Save Garage Pairing answered "
-                                                           f"{bind_ip}, TCP {command_port}. Waiting for the PS5 to "
+                                                           f"{reply_ip}, TCP {command_port}. Waiting for the PS5 to "
                                                            f"connect on TCP {command_port}.")
                     else:
                         client, address = command.accept()

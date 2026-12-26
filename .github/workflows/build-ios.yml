@@ -1,0 +1,154 @@
+name: iOS unsigned build
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: GitHub-hosted macOS runner for the IPA build
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-26
+          - macos-14
+  push:
+    branches: ["ios/**", "cursor/**"]
+  pull_request:
+    branches: ["ios/leonida-swiftui-shell", "main"]
+
+concurrency:
+  group: ios-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  python-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install engine dependencies
+        run: python3 -m pip install -r requirements.txt pytest
+      - name: Xbox and mobile engine tests
+        run: python3 -m pytest tests/test_xboxsave.py tests/test_xbox_api.py tests/test_xbox_cloud.py tests/test_mobile_engine.py tests/test_aes256_ios.py tests/test_xbox_ios_xal.py tests/test_pairhints_161.py -q
+      - name: Check iOS UI scripts
+        run: |
+          node --check ui/ios-shell.js
+          node --check ui/app.js
+          node --check ui/android-shell.js
+
+  build:
+    runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show runner architecture
+        run: |
+          echo "runner=${{ github.event.inputs.runner || 'macos-15-intel' }}"
+          uname -a
+          sysctl -n machdep.cpu.brand_string || true
+      - name: Select newest Xcode
+        run: |
+          set -euo pipefail
+          echo "Installed Xcode apps:"
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          chosen=""
+          chosen_ver="0"
+          fallback=""
+          fallback_ver="0"
+          for app in /Applications/Xcode*.app; do
+            [ -d "$app" ] || continue
+            ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || echo 0)"
+            echo "  $app -> $ver"
+            major="${ver%%.*}"
+            if [ "$major" = "26" ]; then
+              if [ "$(printf '%s\n%s\n' "$chosen_ver" "$ver" | sort -V | tail -n 1)" = "$ver" ]; then
+                chosen="$app"
+                chosen_ver="$ver"
+              fi
+            elif [ "$major" = "16" ]; then
+              if [ "$(printf '%s\n%s\n' "$fallback_ver" "$ver" | sort -V | tail -n 1)" = "$ver" ]; then
+                fallback="$app"
+                fallback_ver="$ver"
+              fi
+            fi
+          done
+          if [ -z "$chosen" ]; then
+            chosen="$fallback"
+            chosen_ver="$fallback_ver"
+          fi
+          if [ -z "$chosen" ]; then
+            echo "No Xcode 26 or 16.x found under /Applications" >&2
+            exit 1
+          fi
+          echo "Selecting $chosen ($chosen_ver)"
+          sudo xcode-select -s "$chosen/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch Python for iOS
+        run: bash ios/scripts/fetch_python.sh
+      - name: Install certifi for bundled CA roots
+        run: python3 -m pip install --upgrade certifi
+      - name: Stage engine payload
+        run: bash ios/scripts/stage_payload.sh
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml
+      - name: Build for iPhone
+        run: |
+          mkdir -p build
+          set -o pipefail
+          xcodebuild -project ios/SaveGarageLeonida.xcodeproj \
+            -scheme SaveGarageLeonida \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build/xcodebuild.log
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          PRODUCTS="build/DerivedData/Build/Products/Release-iphoneos"
+          APP=""
+          for candidate in "$PRODUCTS/SaveGarage.app" "$PRODUCTS/SaveGarageLeonida.app"; do
+            if [ -d "$candidate" ]; then
+              APP="$candidate"
+              break
+            fi
+          done
+          if [ -z "$APP" ]; then
+            APP="$(find "$PRODUCTS" -maxdepth 1 -name '*.app' -print -quit || true)"
+          fi
+          if [ -z "$APP" ] || [ ! -d "$APP" ]; then
+            echo "Built .app not found under $PRODUCTS" >&2
+            ls -la "$PRODUCTS" >&2 || true
+            exit 1
+          fi
+          echo "Packaging $APP"
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/SaveGarageLeonida.app
+          test -d build/Payload/SaveGarageLeonida.app
+          (cd build && zip -r SaveGarage-iOS-unsigned.ipa Payload)
+          unzip -l build/SaveGarage-iOS-unsigned.ipa | grep -F "Payload/SaveGarageLeonida.app/" >/dev/null
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Save-Garage-iOS-build-diagnostics
+          path: build/xcodebuild.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Save-Garage-iOS-unsigned-IPA
+          path: build/SaveGarage-iOS-unsigned.ipa
+          if-no-files-found: error
