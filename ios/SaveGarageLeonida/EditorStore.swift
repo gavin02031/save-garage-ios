@@ -537,7 +537,8 @@ final class EditorStore: ObservableObject {
                 path: "/api/local-file",
                 query: [URLQueryItem(name: "file", value: file)]
             )
-            let name = suggested ?? "\(activeSlot?.str("inner", default: file)).sav"
+            let innerName = activeSlot?.str("inner", default: file) ?? file
+            let name = suggested ?? "\(innerName).sav"
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             try data.write(to: url, options: .atomic)
             return url

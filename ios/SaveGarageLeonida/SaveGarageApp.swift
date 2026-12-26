@@ -10,7 +10,7 @@ struct SaveGarageApp: App {
     @StateObject private var engine = EngineController()
     @StateObject private var xbox = XboxLiveAuth()
     @StateObject private var editorStore = EditorStore()
-    @Environment(.scenePhase) private var scenePhase
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
