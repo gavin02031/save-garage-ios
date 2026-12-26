@@ -151,49 +151,229 @@ struct SaveDrafts {
         return order.compactMap { merged[$0] }
     }
 
-    func toPatchPayload(slot: String, selectionId: String, applied: [String: Any] = [:]) -> [String: Any] {
-        // Each save is applied to the original slot, so previously saved money/ammo/stats edits
-        // must be sent again unless this draft replaces that same row.
+    static func mergeDict(_ saved: [String: Any], _ draft: [String: Any]) -> [String: Any] {
+        var out = saved
+        for (key, value) in draft {
+            if let savedDict = out[key] as? [String: Any], let draftDict = value as? [String: Any] {
+                out[key] = mergeDict(savedDict, draftDict)
+            } else {
+                out[key] = value
+            }
+        }
+        return out
+    }
+
+    static func carriedDict(_ applied: [String: Any], _ key: String, _ draft: [String: Any]) -> [String: Any] {
+        mergeDict(applied.dict(key), draft)
+    }
+
+    /// Native controls store a few choices in the shape the screen uses. /api/patch expects the web UI shape.
+    static func normalizedWorld(_ world: [String: Any]) -> [String: Any] {
+        var out = world
+        for who in ["lucia", "jason"] {
+            var c = out.dict(who)
+            if let meter = c["meter"] as? Bool {
+                if meter { c["meter"] = "full" } else { c.removeValue(forKey: "meter") }
+                if c.isEmpty { out.removeValue(forKey: who) } else { out[who] = c }
+            }
+        }
+        if let fog = out["fog"] as? [String: Any], fog["reveal"] != nil {
+            out["fog"] = "known"
+        }
+        if var radio = out["radio"] as? [String: Any], let unlock = radio["unlock"] as? Bool {
+            if unlock { radio["unlock"] = "all" } else { radio.removeValue(forKey: "unlock") }
+            if radio.isEmpty { out.removeValue(forKey: "radio") } else { out["radio"] = radio }
+        }
+        if let news = out["news"] as? [String: Any], news["readAll"] != nil {
+            out["news"] = ["read": "all"]
+        }
+        if let tp = out["teleport"] as? [String: Any], tp["x"] != nil, tp["custom"] == nil, tp["marker"] == nil, tp["spot"] == nil {
+            var custom: [String: Any] = ["x": tp["x"] ?? 0, "y": tp["y"] ?? 0]
+            if let z = tp["z"] { custom["z"] = z }
+            out["teleport"] = ["custom": custom]
+        }
+        if var levels = out["levels"] as? [String: Any] {
+            let caps: [String: [String: Int]] = [
+                "lucia": ["muscle": 4, "cardio": 3, "focus": 3],
+                "jason": ["muscle": 3, "cardio": 3, "focus": 3]
+            ]
+            for who in ["lucia", "jason"] {
+                var c = levels.dict(who)
+                for (stat, top) in caps[who] ?? [:] {
+                    if c[stat] != nil {
+                        let v = c.intVal(stat)
+                        c[stat] = min(max(v, 0), top)
+                    }
+                }
+                if !c.isEmpty { levels[who] = c }
+            }
+            out["levels"] = levels
+        }
+        return out
+    }
+
+    static func normalizedCompletion(_ completion: [String: Any]) -> [String: Any] {
+        var out = completion
+        if let awards = out["awards"] as? [String: Any], awards["all"] != nil, awards["awards"] == nil {
+            out["awards"] = ["awards": "all"]
+        }
+        // The checklist toggles store true. Each completion part expects an object, and a bare true
+        // raises before the save is written.
+        let allShapes: [String: [String: Any]] = [
+            "compendium": ["groups": ["animals", "weapons"]],
+            "discovery": ["categories": "all"],
+            "challenges": ["categories": "all"],
+            "gyms": ["gyms": "all"],
+            "activities": ["spots": "all"],
+            "robberies": ["lines": "all"],
+            "fencing": ["lines": "all"],
+            "activities2": ["lines": "all"],
+            "hoops": ["hoops": "all"],
+            "vehicles": ["count": "all"],
+            "collectibles": ["categories": "all", "card_items": "skip"],
+            "tasks": ["counter_only": true],
+            "gangs": ["counter_only": true],
+            "sidemissions": ["experimental": true, "tasks": "offered"]
+        ]
+        for (key, shape) in allShapes {
+            if let flag = out[key] as? Bool {
+                if flag { out[key] = shape } else { out.removeValue(forKey: key) }
+            }
+        }
+        return out
+    }
+
+    static func normalizedCharLooks(_ looks: [String: Any], sliders: [[String: Any]]) -> [String: Any] {
+        var out: [String: Any] = ["experimental": true]
+        for who in ["lucia", "jason"] {
+            guard var c = looks[who] as? [String: Any] else { continue }
+            if let look = c["look"] as? String {
+                c.removeValue(forKey: "look")
+                if look != "own", c["preset"] == nil, c["restore"] == nil {
+                    c["preset"] = look
+                }
+            }
+            if let slidersDraft = c["sliders"] as? [String: Any] {
+                c.removeValue(forKey: "sliders")
+                var shape = c.dict("shape")
+                for (layer, raw) in slidersDraft {
+                    if let kit = raw as? String, kit.count == 8 {
+                        shape[layer] = kit
+                        continue
+                    }
+                    let amount = (raw as? NSNumber)?.doubleValue ?? Double("\(raw)") ?? 0
+                    guard let meta = sliders.first(where: { ($0["id"] as? String) == layer }),
+                          let opts = meta["opts"] as? [Any] else { continue }
+                    var bestKit: String?
+                    var bestDelta = Double.greatestFiniteMagnitude
+                    for opt in opts {
+                        guard let pair = opt as? [Any], pair.count >= 2 else { continue }
+                        let optAmount = (pair[0] as? NSNumber)?.doubleValue ?? 0
+                        let kit = pair[1] as? String ?? ""
+                        let delta = abs(optAmount - amount)
+                        if delta < bestDelta, !kit.isEmpty {
+                            bestDelta = delta
+                            bestKit = kit
+                        }
+                    }
+                    if let bestKit { shape[layer] = bestKit }
+                }
+                if !shape.isEmpty { c["shape"] = shape }
+            }
+            if c["resetShape"] as? Bool == true {
+                let onlyReset = c.keys.allSatisfy { $0 == "resetShape" }
+                if onlyReset {
+                    out[who] = ["resetShape": true]
+                    continue
+                }
+                c.removeValue(forKey: "resetShape")
+            }
+            let allowed: Set<String> = ["preset", "parts", "restore", "shape", "size", "ownSkin", "omitMandyDecals", "addPieces", "redraw", "custom", "bare", "hashes", "resetShape"]
+            c = c.filter { allowed.contains($0.key) }
+            if c["preset"] != nil || c["restore"] != nil || c["shape"] != nil || c["custom"] != nil {
+                out[who] = c
+            }
+        }
+        return out
+    }
+
+    func toPatchPayload(slot: String, selectionId: String, applied: [String: Any] = [:], sliders: [[String: Any]] = []) -> [String: Any] {
+        // Each save is applied to the original slot, so previously saved edits must be sent again
+        // unless this draft replaces that same row or category.
+        var ammoRows = Self.mergeRows(applied.dictArray("ammo"), Array(ammo.values), keys: ["inv", "idx"])
+        for i in ammoRows.indices {
+            if ammoRows[i]["newValue"] != nil, ammoRows[i].intVal("newValue") < 1 {
+                ammoRows[i]["newValue"] = 1
+            }
+        }
         var body: [String: Any] = [
             "slot": slot,
             "selectionId": selectionId,
             "money": Self.mergeRows(applied.dictArray("money"), Array(money.values), keys: ["inv", "idx"]),
-            "ammo": Self.mergeRows(applied.dictArray("ammo"), Array(ammo.values), keys: ["inv", "idx"]),
+            "ammo": ammoRows,
             "stats": Self.mergeRows(applied.dictArray("stats"), Array(stats.values), keys: ["group", "row"])
         ]
-        if !guns.isEmpty { body["guns"] = guns }
-        if !consumables.isEmpty { body["consumables"] = consumables }
-        if !missingAmmo.isEmpty { body["missingAmmo"] = missingAmmo }
-        if !world.isEmpty { body["world"] = world }
-        if !charLooks.isEmpty {
-            var cl = charLooks
-            cl["experimental"] = true
-            body["charLooks"] = cl
+        let gunsOut = Self.carriedDict(applied, "guns", guns)
+        if !gunsOut.isEmpty { body["guns"] = gunsOut }
+        let consumablesOut = Self.carriedDict(applied, "consumables", consumables)
+        if !consumablesOut.isEmpty { body["consumables"] = consumablesOut }
+        let missingOut = Self.carriedDict(applied, "missingAmmo", missingAmmo)
+        if !missingOut.isEmpty { body["missingAmmo"] = missingOut }
+        let worldOut = Self.normalizedWorld(Self.carriedDict(applied, "world", world))
+        if !worldOut.isEmpty { body["world"] = worldOut }
+        let looksDraft = charLooks
+        let looksOut = Self.normalizedCharLooks(Self.carriedDict(applied, "charLooks", looksDraft), sliders: sliders)
+        if looksOut.keys.contains(where: { $0 == "lucia" || $0 == "jason" }) { body["charLooks"] = looksOut }
+        let appliedAdds = applied.dict("items").dictArray("add")
+        let draftAdds = Array(itemsAdd.values)
+        if !appliedAdds.isEmpty || !draftAdds.isEmpty {
+            body["items"] = ["add": Self.mergeRows(appliedAdds, draftAdds, keys: ["owner", "item"])]
         }
-        if !itemsAdd.isEmpty { body["items"] = ["add": Array(itemsAdd.values)] }
-        if !outfits.isEmpty { body["outfits"] = outfits }
-        if !storyHair.isEmpty { body["storyHair"] = storyHair }
-        if !tattoos.isEmpty { body["tattoos"] = tattoos }
-        if !barber.isEmpty { body["barber"] = barber }
-        if !nails.isEmpty { body["nails"] = nails }
-        if !eyeColour.isEmpty {
-            var ec = eyeColour
+        for key in ["outfits", "storyHair", "tattoos", "barber", "nails"] {
+            let draft: [String: Any]
+            switch key {
+            case "outfits": draft = outfits
+            case "storyHair": draft = storyHair
+            case "tattoos": draft = tattoos
+            case "barber": draft = barber
+            default: draft = nails
+            }
+            let merged = Self.carriedDict(applied, key, draft)
+            if !merged.isEmpty { body[key] = merged }
+        }
+        let eye = Self.carriedDict(applied, "eyeColour", eyeColour)
+        if !eye.isEmpty {
+            var ec = eye
             ec["experimental"] = true
             body["eyeColour"] = ec
         }
-        if !garage.isEmpty { body["garage"] = garage }
-        if !completion.isEmpty { body["completion"] = completion }
-        if !fixInventory.isEmpty { body["fixInventory"] = ["characters": Array(fixInventory)] }
-        if fixVariants { body["fixVariants"] = true }
-        if let sh = restoreSafehouse { body["restoreSafehouse"] = sh }
-        if !lookPiercings.isEmpty {
-            var lp = lookPiercings
+        let garageOut = Self.carriedDict(applied, "garage", garage)
+        if !garageOut.isEmpty { body["garage"] = garageOut }
+        let completionOut = Self.normalizedCompletion(Self.carriedDict(applied, "completion", completion))
+        if !completionOut.isEmpty { body["completion"] = completionOut }
+        var fixes = fixInventory
+        if let savedFixes = applied.dict("fixInventory")["characters"] as? [String] {
+            fixes.formUnion(savedFixes)
+        }
+        if !fixes.isEmpty { body["fixInventory"] = ["characters": Array(fixes)] }
+        if fixVariants || (applied["fixVariants"] as? Bool == true) { body["fixVariants"] = true }
+        if let sh = restoreSafehouse ?? (applied["restoreSafehouse"] as? [String: Any]) {
+            var safe = sh
+            safe.removeValue(forKey: "restore")
+            safe["experimental"] = true
+            body["restoreSafehouse"] = safe
+        }
+        let piercings = Self.carriedDict(applied, "lookPiercings", lookPiercings)
+        if !piercings.isEmpty {
+            var lp = piercings
             lp["experimental"] = true
             body["lookPiercings"] = lp
         }
-        if !raw.isEmpty { body["raw"] = Array(raw.values) }
+        let rawRows = Self.mergeRows(applied.dictArray("raw"), Array(raw.values), keys: ["section", "path"])
+        if !rawRows.isEmpty { body["raw"] = rawRows }
         return body
     }
+
 }
 
 @MainActor
@@ -535,7 +715,7 @@ final class EditorStore: ObservableObject {
         defer { isBusy = false; busyMessage = "" }
 
         do {
-            let payload = drafts.toPatchPayload(slot: file, selectionId: selectionId, applied: activeSlot?.dict("applied") ?? [:])
+            let payload = drafts.toPatchPayload(slot: file, selectionId: selectionId, applied: activeSlot?.dict("applied") ?? [:], sliders: charLooksPresets.dictArray("sliders"))
             _ = try await api.postJSON(engine: engine, path: "/api/patch", body: payload)
             let state = try await api.waitForJob(engine: engine) { [weak self] stage in
                 self?.busyMessage = stage

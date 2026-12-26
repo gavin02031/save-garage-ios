@@ -124,3 +124,98 @@ class IOSPatchPayloadTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class IOSPatchCategoryShapeTests(unittest.TestCase):
+    """Other native editor categories must use the /api/patch shapes the engine accepts."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.save = money_jsav(cash=500)
+        cls.store = (ROOT / 'ios' / 'SaveGarageLeonida' / 'EditorStore.swift').read_text(encoding='utf-8')
+
+    def apply(self, edits):
+        import savedit
+        return savedit.apply(self.save, edits)
+
+    def error_code(self, edits):
+        try:
+            self.apply(edits)
+        except Exception as e:
+            return str(e)
+        return None
+
+    def test_swift_normalizes_every_mismatched_category(self):
+        for needle in (
+            'normalizedWorld',
+            'out["fog"] = "known"',
+            'radio["unlock"] = "all"',
+            'out["news"] = ["read": "all"]',
+            'out["teleport"] = ["custom": custom]',
+            'c["meter"] = "full"',
+            'c["preset"] = look',
+            'c["shape"] = shape',
+            'out["awards"] = ["awards": "all"]',
+            '"discovery": ["categories": "all"]',
+            'safe.removeValue(forKey: "restore")',
+            'carriedDict(applied, "world", world)',
+            'carriedDict(applied, "garage", garage)',
+            'carriedDict(applied, "guns", guns)',
+        ):
+            self.assertIn(needle, self.store, needle)
+
+    def test_completion_toggle_true_is_bad_request_and_object_is_not(self):
+        self.assertIn('bool', self.error_code({'completion': {'discovery': True}}) or '')
+        self.assertNotIn('bool', self.error_code({'completion': {'discovery': {'categories': 'all'}}}) or '')
+
+    def test_awards_all_true_is_bad_request_and_awards_all_is_not(self):
+        self.assertEqual(self.error_code({'completion': {'awards': {'all': True}}}), 'bad_request')
+        self.assertNotEqual(self.error_code({'completion': {'awards': {'awards': 'all'}}}), 'bad_request')
+
+    def test_safehouse_restore_flag_is_bad_request_and_experimental_is_not(self):
+        self.assertEqual(self.error_code({'restoreSafehouse': {'experimental': True, 'restore': True}}), 'bad_request')
+        self.assertNotEqual(self.error_code({'restoreSafehouse': {'experimental': True}}), 'bad_request')
+
+    def test_npc_look_key_is_rejected_and_preset_is_the_engine_key(self):
+        import charlooks
+        with self.assertRaises(Exception) as bad:
+            charlooks._choice('lucia', {'look': 'vicki', 'parts': ['face']})
+        self.assertIn('bad_request', str(bad.exception))
+        kind = charlooks._choice('lucia', {'preset': 'vicki', 'parts': ['face']})
+        self.assertTrue(kind)
+
+    def test_body_slider_amounts_are_rejected_and_shape_kits_are_accepted(self):
+        import charlooks
+        with self.assertRaises(Exception) as bad:
+            charlooks._choice('lucia', {'sliders': {'c3f0ff7d': 1}})
+        self.assertIn('bad_request', str(bad.exception))
+        kind = charlooks._choice('lucia', {'shape': {'c3f0ff7d': '2aa94b1d'}})
+        self.assertTrue(kind)
+
+    def test_world_fog_radio_news_teleport_native_shapes_are_rejected(self):
+        import fog, radio, newsapp, teleport
+        cases = [
+            (fog.apply, {'reveal': True}, 'known'),
+            (radio.apply, {'unlock': True}, {'unlock': 'all'}),
+            (newsapp.apply, {'readAll': True}, {'read': 'all'}),
+            (teleport.apply, {'x': 1, 'y': 2, 'z': 3}, {'custom': {'x': 1, 'y': 2, 'z': 3}}),
+        ]
+        for fn, bad, good in cases:
+            with self.assertRaises(Exception, msg=repr(bad)):
+                fn(self.save, bad)
+            try:
+                fn(self.save, good)
+            except Exception as e:
+                self.assertNotEqual(str(e), 'bad_request', repr(good))
+
+    def test_garage_plate_keeps_from_and_key(self):
+        garage = (ROOT / 'ios' / 'SaveGarageLeonida' / 'EditorGarageWorldSections.swift').read_text(encoding='utf-8')
+        self.assertIn('["key": key, "from": from, "to": to]', garage)
+        self.assertIn('car.str("key", default: car.str("id"))', garage)
+
+    def test_consumables_and_missing_ammo_use_character_lists(self):
+        core = (ROOT / 'ios' / 'SaveGarageLeonida' / 'EditorCoreSections.swift').read_text(encoding='utf-8')
+        self.assertIn('store.drafts.consumables[selectedChar] = list', core)
+        self.assertIn('ma[selectedChar] = missingAmmo.map', core)
+        wardrobe = (ROOT / 'ios' / 'SaveGarageLeonida' / 'EditorCharacterSections.swift').read_text(encoding='utf-8')
+        self.assertIn('["owner": selectedChar, "item": iid]', wardrobe)

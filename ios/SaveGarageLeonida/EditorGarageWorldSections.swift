@@ -744,7 +744,8 @@ struct WorldSectionView: View {
         let curSkills = draftChar["skills"] != nil ? draftChar.doubleVal("skills") : pChar.doubleVal("skills", default: 50)
         let curProfile = draftChar["profile"] != nil ? draftChar.doubleVal("profile") : pChar.doubleVal("profile", default: 4)
         let lvlDraft = store.drafts.world.dict("levels").dict(who)
-        let lvlNow = levels.dict(who)
+        let lvlChar = levels.dictArray("characters").first(where: { $0.str("key") == who }) ?? [:]
+        let lvlNow = lvlChar.dict("levels")
 
         return GlassPanel {
             VStack(alignment: .leading, spacing: 10) {
@@ -800,7 +801,9 @@ struct WorldSectionView: View {
                 }
 
                 ForEach(["muscle", "cardio", "focus"], id: \.self) { stat in
-                    let val = lvlDraft[stat] != nil ? lvlDraft.doubleVal(stat) : lvlNow.doubleVal(stat, default: 50)
+                    let lvlInfo = lvlNow.dict(stat)
+                    let lvlMax = max(lvlInfo.doubleVal("max", default: stat == "muscle" ? 4 : 3), 1)
+                    let val = lvlDraft[stat] != nil ? lvlDraft.doubleVal(stat) : lvlInfo.doubleVal("value", default: 0)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text(stat.capitalized)
@@ -822,7 +825,7 @@ struct WorldSectionView: View {
                                     store.drafts.world["levels"] = allLvl
                                 }
                             ),
-                            in: 0...100
+                            in: 0...lvlMax
                         )
                         .tint(color)
                     }

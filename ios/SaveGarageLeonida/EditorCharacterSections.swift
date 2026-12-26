@@ -353,16 +353,16 @@ struct BodySlidersSectionView: View {
                     let sid = sl.str("id")
                     let name = sl.str("name", default: sid)
                     let opts = (sl["opts"] as? [[Any]]) ?? []
-                    let amounts = opts.compactMap { arr -> Int? in
-                        if let i = arr.first as? Int { return i }
-                        if let n = arr.first as? NSNumber { return n.intValue }
+                    let amounts = opts.compactMap { arr -> Double? in
+                        if let n = arr.first as? NSNumber { return n.doubleValue }
+                        if let i = arr.first as? Int { return Double(i) }
+                        if let d = arr.first as? Double { return d }
                         return nil
                     }.sorted()
-                    let minA = amounts.first ?? -100
-                    let maxA = amounts.last ?? 100
-                    let val = draftSliders[sid] != nil
-                        ? draftSliders.intVal(sid)
-                        : currentSliders.intVal(sid)
+                    let minA = amounts.first ?? 0
+                    let maxA = amounts.last ?? 1
+                    let picked = draftSliders[sid] ?? currentSliders[sid]
+                    let val = sliderAmount(picked, opts: opts, fallback: minA)
 
                     GlassPanel(padding: 14) {
                         VStack(alignment: .leading, spacing: 6) {
@@ -379,8 +379,8 @@ struct BodySlidersSectionView: View {
                                 value: Binding(
                                     get: { Double(val) },
                                     set: { newVal in
-                                        let snapped = nearestAmount(Int(newVal.rounded()), in: amounts)
-                                        setSlider(id: sid, value: snapped)
+                                        let snapped = nearestAmount(newVal, in: amounts)
+                                        setSlider(id: sid, value: kitForAmount(snapped, opts: opts) ?? snapped)
                                     }
                                 ),
                                 in: Double(minA)...Double(max(minA + 1, maxA))
@@ -393,12 +393,34 @@ struct BodySlidersSectionView: View {
         }
     }
 
-    private func nearestAmount(_ target: Int, in amounts: [Int]) -> Int {
+    private func nearestAmount(_ target: Double, in amounts: [Double]) -> Double {
         guard !amounts.isEmpty else { return target }
         return amounts.min(by: { abs($0 - target) < abs($1 - target) }) ?? target
     }
 
-    private func setSlider(id: String, value: Int) {
+    private func kitForAmount(_ amount: Double, opts: [[Any]]) -> String? {
+        for opt in opts {
+            let optAmount = (opt.first as? NSNumber)?.doubleValue
+            if let optAmount, abs(optAmount - amount) < 0.0001, opt.count > 1, let kit = opt[1] as? String {
+                return kit
+            }
+        }
+        return nil
+    }
+
+    private func sliderAmount(_ picked: Any?, opts: [[Any]], fallback: Double) -> Double {
+        if let kit = picked as? String {
+            for opt in opts where opt.count > 1 {
+                if (opt[1] as? String) == kit, let amount = (opt.first as? NSNumber)?.doubleValue {
+                    return amount
+                }
+            }
+        }
+        if let n = picked as? NSNumber { return n.doubleValue }
+        return fallback
+    }
+
+    private func setSlider(id: String, value: Any) {
         var cl = store.drafts.charLooks
         var charDraft = cl.dict(selectedChar)
         charDraft.removeValue(forKey: "resetShape")
