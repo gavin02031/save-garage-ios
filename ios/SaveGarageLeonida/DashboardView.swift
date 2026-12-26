@@ -1,156 +1,170 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct HomeView: View {
     @EnvironmentObject private var library: SaveLibrary
     @EnvironmentObject private var engine: EngineController
     @EnvironmentObject private var xbox: XboxLiveAuth
+    @EnvironmentObject private var store: EditorStore
     @Binding var selection: Int
-    @State private var importing = false
-    @State private var importingKeys = false
 
     var body: some View {
         NavigationStack {
             ZStack {
                 LeonidaBackground()
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("SAVE GARAGE • XBOX")
-                                .font(.caption.weight(.bold))
-                                .tracking(2.2)
-                                .foregroundStyle(LeonidaPalette.flamingo)
-                            Text("Your garage.\nYour story.")
-                                .font(.system(size: 38, weight: .black, design: .rounded))
-                                .foregroundStyle(LeonidaPalette.shell)
-                            Text("Edit GTA VI Xbox story saves on this iPhone or iPad with the same engine as the desktop app.")
-                                .foregroundStyle(LeonidaPalette.haze)
-                        }
-                        .padding(.top, 4)
-
-                        GlassPanel {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text("ENGINE")
-                                        .font(.caption.weight(.bold))
-                                        .tracking(1.4)
-                                        .foregroundStyle(LeonidaPalette.flamingo)
-                                    Text(engineTitle)
-                                        .font(.title3.weight(.bold))
-                                        .foregroundStyle(LeonidaPalette.shell)
-                                    Text(engineDetail)
-                                        .font(.footnote)
-                                        .foregroundStyle(LeonidaPalette.haze)
-                                }
-                                Spacer()
-                                Circle()
-                                    .fill(engineReady ? LeonidaPalette.cash : LeonidaPalette.tangerine)
-                                    .frame(width: 12, height: 12)
-                            }
-                        }
-
-                        GlassPanel {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text("SAVES ON THIS DEVICE")
-                                        .font(.caption.weight(.bold))
-                                        .tracking(1.4)
-                                        .foregroundStyle(LeonidaPalette.flamingo)
-                                    Text("\(library.files.count)")
-                                        .font(.system(size: 42, weight: .bold, design: .rounded))
-                                        .foregroundStyle(LeonidaPalette.shell)
-                                    Text("Xbox containers, folders and exports")
-                                        .foregroundStyle(LeonidaPalette.haze)
-                                }
-                                Spacer()
-                                Image(systemName: "externaldrive.badge.checkmark")
-                                    .font(.system(size: 40))
-                                    .foregroundStyle(LeonidaPalette.magenta)
-                            }
-                        }
-
-                        Button { importing = true } label: {
-                            Label("Import Xbox save", systemImage: "folder.badge.plus")
-                        }
-                        .buttonStyle(GlassButtonStyle(prominent: true))
-
-                        Button { selection = 2 } label: {
-                            Label("Open editor", systemImage: "slider.horizontal.3")
-                        }
-                        .buttonStyle(GlassButtonStyle())
-                        .disabled(!engineReady)
-
-                        Button { importingKeys = true } label: {
-                            Label("Load Xbox key file", systemImage: "key.fill")
-                        }
-                        .buttonStyle(GlassButtonStyle())
-                        .disabled(!engineReady)
-
-                        GlassPanel {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Label("Xbox Cloud", systemImage: "cloud.fill")
-                                    .font(.headline)
-                                    .foregroundStyle(LeonidaPalette.flamingo)
-                                Text(xbox.signedIn ? xbox.status : "Not signed in")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(xbox.signedIn ? LeonidaPalette.lagoon : LeonidaPalette.flamingo)
-                                Text("Sign in with Microsoft, download your GTA VI cloud saves, edit every tab, and Send to Xbox from this iPhone or iPad.")
-                                    .font(.footnote)
-                                    .foregroundStyle(LeonidaPalette.haze)
-                                Button {
-                                    selection = 3
-                                } label: {
-                                    Label(xbox.signedIn ? "Open Xbox Cloud" : "Sign in on Xbox Cloud", systemImage: "cloud.fill")
-                                }
-                                .buttonStyle(GlassButtonStyle(prominent: true))
-                            }
-                        }
+                    VStack(alignment: .leading, spacing: 18) {
+                        heroCard
+                        xboxQuickCard
+                        quickActionsCard
+                        engineStatusCard
                     }
-                    .padding(20)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                    .padding(.bottom, 28)
                 }
             }
-            .navigationTitle("Garage")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Save Garage")
+            .navigationBarTitleDisplayMode(.large)
             .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .item, .folder, .zip], allowsMultipleSelection: true) { result in
-                if case .success(let urls) = result { library.importFiles(urls) }
-                if case .failure(let error) = result { library.errorMessage = error.localizedDescription }
+        }
+    }
+
+    private var heroCard: some View {
+        GlassPanel {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("LEONIDA · 1.69.1")
+                        .font(.caption.weight(.bold))
+                        .tracking(1.4)
+                        .foregroundStyle(LeonidaPalette.flamingo)
+                    Spacer()
+                    statusBadge
+                }
+                Text("GTA VI Save Editor")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(LeonidaPalette.shell)
+                Text("Native Liquid Glass editor powered by the full Save Garage 1.69.1 engine on your iPhone — no PC required.")
+                    .font(.subheadline)
+                    .foregroundStyle(LeonidaPalette.haze)
             }
-            .fileImporter(isPresented: $importingKeys, allowedContentTypes: [.data, .item, .json], allowsMultipleSelection: false) { result in
-                guard case .success(let urls) = result, let url = urls.first else { return }
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let data = try Data(contentsOf: url)
-                    Task {
-                        do { _ = try await engine.uploadKeys(data) }
-                        catch { library.errorMessage = error.localizedDescription }
+        }
+    }
+
+    private var xboxQuickCard: some View {
+        GlassPanel {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("Xbox Cloud · On Device", systemImage: "cloud.fill")
+                        .font(.headline)
+                        .foregroundStyle(LeonidaPalette.lagoon)
+                    Spacer()
+                    if !store.xboxGamertag.isEmpty {
+                        Text(store.xboxGamertag)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(LeonidaPalette.cash)
                     }
-                } catch {
-                    library.errorMessage = error.localizedDescription
+                }
+                Text("Sign in with Microsoft, download your GTA VI cloud saves, edit every tab natively, and Send to Xbox straight from your phone.")
+                    .font(.subheadline)
+                    .foregroundStyle(LeonidaPalette.haze)
+                HStack(spacing: 12) {
+                    Button {
+                        selection = 3
+                    } label: {
+                        Label(xbox.signedIn ? "Open Xbox Cloud" : "Connect Xbox", systemImage: "cloud.fill")
+                    }
+                    .buttonStyle(GlassButtonStyle(prominent: true))
+
+                    if store.activeSlot != nil {
+                        Button {
+                            selection = 2
+                        } label: {
+                            Label("Resume Editor", systemImage: "slider.horizontal.3")
+                        }
+                        .buttonStyle(GlassButtonStyle())
+                    }
                 }
             }
         }
     }
 
-    private var engineReady: Bool {
-        if case .ready = engine.phase { return true }
-        return false
-    }
+    private var quickActionsCard: some View {
+        GlassPanel {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Quick Launch")
+                    .font(.headline)
+                    .foregroundStyle(LeonidaPalette.shell)
+                HStack(spacing: 12) {
+                    Button {
+                        selection = 1
+                    } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: "externaldrive.fill")
+                                .font(.title3)
+                                .foregroundStyle(LeonidaPalette.tangerine)
+                            Text("Saves (\(library.files.count))")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                    }
+                    .buttonStyle(GlassButtonStyle())
 
-    private var engineTitle: String {
-        switch engine.phase {
-        case .idle, .starting: return "Starting Save Garage"
-        case .ready: return engine.version.isEmpty ? "Ready" : "Ready • \(engine.version)"
-        case .failed: return "Engine could not start"
+                    Button {
+                        selection = 2
+                    } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.title3)
+                                .foregroundStyle(LeonidaPalette.magenta)
+                            Text("Native Editor")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                }
+            }
         }
     }
 
-    private var engineDetail: String {
-        switch engine.phase {
-        case .idle, .starting: return "The on-device editor is loading."
-        case .ready: return "Listening on this device only, port \(engine.port)."
-        case .failed(let message): return message
+    private var engineStatusCard: some View {
+        GlassPanel {
+            HStack {
+                Label("Local Python Engine", systemImage: "cpu.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(LeonidaPalette.shell)
+                Spacer()
+                switch engine.phase {
+                case .ready:
+                    Text("Ready · v\(engine.version.isEmpty ? "1.69.1" : engine.version)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(LeonidaPalette.cash)
+                case .starting, .idle:
+                    HStack(spacing: 6) {
+                        ProgressView().tint(LeonidaPalette.tangerine)
+                        Text("Starting...")
+                            .font(.caption)
+                            .foregroundStyle(LeonidaPalette.haze)
+                    }
+                case .failed(let msg):
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundStyle(LeonidaPalette.coral)
+                        .lineLimit(2)
+                }
+            }
         }
+    }
+
+    private var statusBadge: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(engine.phase == .ready ? LeonidaPalette.cash : LeonidaPalette.tangerine)
+                .frame(width: 8, height: 8)
+            Text(engine.phase == .ready ? "ONLINE" : "BOOTING")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(LeonidaPalette.shell)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(LeonidaPalette.night800.opacity(0.8), in: Capsule())
     }
 }

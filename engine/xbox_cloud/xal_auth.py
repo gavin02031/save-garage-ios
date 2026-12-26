@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import p256, xal_sign
+from . import common, p256, xal_sign
 from .errors import CodedError
 
 USER_URL = 'https://user.auth.xboxlive.com/user/authenticate'
@@ -31,7 +31,7 @@ def _post(url, body, headers, opener=None):
     for key, value in headers.items():
         req.add_header(key, value)
     open_ = opener or urllib.request.build_opener(
-        urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+        urllib.request.HTTPSHandler(context=common.ssl_context()))
     try:
         with open_.open(req, timeout=30) as response:
             raw = response.read()

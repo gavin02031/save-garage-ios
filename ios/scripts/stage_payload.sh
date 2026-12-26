@@ -23,5 +23,19 @@ copy_tree "$REPO/ui" "$APP/ui"
 copy_tree "$REPO/vendor" "$APP/vendor"
 rm -rf "$APP/ui/mm-hq"
 cp "$IOS/app/savegarage_ios.py" "$APP/savegarage_ios.py"
+
+# Bundle root CA certificates so embedded CPython on iOS verifies HTTPS (Xbox Live, GitHub, Azure Blob).
+CERT_FILE="$(python3 -c 'import certifi; print(certifi.where())' 2>/dev/null || true)"
+if [ -n "$CERT_FILE" ] && [ -f "$CERT_FILE" ]; then
+  cp "$CERT_FILE" "$APP/cacert.pem"
+elif [ -f "/etc/ssl/cert.pem" ]; then
+  cp "/etc/ssl/cert.pem" "$APP/cacert.pem"
+elif [ -f "/etc/ssl/certs/ca-certificates.crt" ]; then
+  cp "/etc/ssl/certs/ca-certificates.crt" "$APP/cacert.pem"
+else
+  echo "ERROR: Could not locate CA certificate bundle (install certifi)." >&2
+  exit 1
+fi
+
 touch "$STAGE/app_packages/.keep"
-echo "Staged engine payload at $APP"
+echo "Staged engine payload at $APP (with cacert.pem)"

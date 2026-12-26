@@ -129,3 +129,36 @@ class BrokerTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class IOSSSLCertTests(unittest.TestCase):
+    def test_savegarage_ios_sets_ssl_cert_file_when_present(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('savegarage_ios_test', ROOT / 'ios' / 'app' / 'savegarage_ios.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as tmp:
+            pem = Path(tmp) / 'cacert.pem'
+            pem.write_text('-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n', encoding='utf-8')
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop('SSL_CERT_FILE', None)
+                os.environ.pop('REQUESTS_CA_BUNDLE', None)
+                chosen = mod.configure_ssl_certs(tmp)
+                self.assertEqual(chosen, str(pem))
+                self.assertEqual(os.environ.get('SSL_CERT_FILE'), str(pem))
+                self.assertEqual(os.environ.get('REQUESTS_CA_BUNDLE'), str(pem))
+
+    def test_common_ssl_context_passes_env_cafile(self):
+        from xbox_cloud import common
+        with tempfile.TemporaryDirectory() as tmp:
+            pem = Path(tmp) / 'cacert.pem'
+            pem.write_text('dummy', encoding='utf-8')
+            with patch.dict(os.environ, {'SSL_CERT_FILE': str(pem)}), \
+                 patch('ssl.create_default_context') as mock_ctx:
+                common.ssl_context()
+                mock_ctx.assert_called_once_with(cafile=str(pem))
+
+    def test_stage_script_bundles_cacert_pem(self):
+        script = (ROOT / 'ios' / 'scripts' / 'stage_payload.sh').read_text(encoding='utf-8')
+        self.assertIn('cacert.pem', script)
+        self.assertIn('certifi.where()', script)

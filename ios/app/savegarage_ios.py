@@ -11,6 +11,20 @@ for path in (ROOT / 'engine', ROOT / 'engine' / 'workers', ROOT / 'vendor', ROOT
     if text not in sys.path:
         sys.path.insert(0, text)
 
+
+def configure_ssl_certs(root=ROOT):
+    """Point embedded Python's OpenSSL at the bundled root CA file when present."""
+    cert = Path(root) / 'cacert.pem'
+    if cert.is_file():
+        cert_str = str(cert)
+        os.environ.setdefault('SSL_CERT_FILE', cert_str)
+        os.environ.setdefault('REQUESTS_CA_BUNDLE', cert_str)
+        return cert_str
+    return os.environ.get('SSL_CERT_FILE')
+
+
+configure_ssl_certs()
+
 os.environ.setdefault('SAVEGARAGE_INPROC', '1')
 os.environ.setdefault('SAVEGARAGE_HTTP', 'python')
 os.environ.setdefault('SAVEGARAGE_NETIFS', '1')
@@ -27,6 +41,7 @@ def start():
     global _thread, _error
     if _thread and _thread.is_alive():
         return True
+    configure_ssl_certs()
     data = Path(os.environ['SAVEGARAGE_DATA'])
     data.mkdir(parents=True, exist_ok=True)
     try:

@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import p256, xal_auth, xal_sign
+from . import common
 from .common import LinkLost, ToolError, require_gta6, target_metadata
 from .errors import CodedError
 
@@ -215,7 +216,7 @@ class IOSBroker:
                 continue
             req.add_header(name, value)
         opener = urllib.request.build_opener(
-            urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+            urllib.request.HTTPSHandler(context=common.ssl_context()))
         try:
             with opener.open(req, timeout=30) as response:
                 raw = response.read()

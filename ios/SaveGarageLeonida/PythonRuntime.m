@@ -29,6 +29,11 @@ NSString *SGPythonStart(NSString *pythonHome, NSString *appPath, NSString *packa
     setenv("LC_ALL", "en_US.UTF-8", 1);
     setenv("PYTHONHOME", pythonHome.UTF8String, 1);
     setenv("PYTHONDONTWRITEBYTECODE", "1", 1);
+    NSString *certPath = [appPath stringByAppendingPathComponent:@"cacert.pem"];
+    if ([[NSFileManager defaultManager] fileExistsAtPath:certPath]) {
+        setenv("SSL_CERT_FILE", certPath.UTF8String, 1);
+        setenv("REQUESTS_CA_BUNDLE", certPath.UTF8String, 1);
+    }
 
     PyPreConfig preconfig;
     PyConfig config;

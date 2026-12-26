@@ -93,6 +93,8 @@ jobs:
           python-version: "3.12"
       - name: Fetch Python for iOS
         run: bash ios/scripts/fetch_python.sh
+      - name: Install certifi for bundled CA roots
+        run: python3 -m pip install --upgrade certifi
       - name: Stage engine payload
         run: bash ios/scripts/stage_payload.sh
       - name: Generate Xcode project
