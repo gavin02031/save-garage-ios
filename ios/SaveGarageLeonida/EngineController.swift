@@ -63,12 +63,15 @@ final class EngineController: ObservableObject {
         }
     }
 
-    func resume() async {
+    /// Returns true when the embedded engine had stopped and was started again.
+    @discardableResult
+    func resume() async -> Bool {
         if await ping() {
             phase = .ready
-        } else {
-            await start()
+            return false
         }
+        await start()
+        return true
     }
 
     func ping() async -> Bool {

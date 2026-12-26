@@ -29,7 +29,10 @@ struct SaveGarageApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         Task {
-                            await engine.resume()
+                            let restarted = await engine.resume()
+                            if restarted {
+                                await xbox.restore(engine: engine)
+                            }
                             await editorStore.refreshState(engine: engine)
                         }
                     }

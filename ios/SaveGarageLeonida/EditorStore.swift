@@ -957,6 +957,52 @@ final class EditorStore: ObservableObject {
         }
     }
 
+    /// Upload and restore need the in-memory Xbox Cloud storage connection.
+    /// A previous download can still be open after relaunch or after sign-in listed titles,
+    /// while that connection is gone, and upload then fails with xbox_not_connected.
+    private func ensureXboxCloudConnected(engine: EngineController, force: Bool = false) async throws {
+        var state = try await api.getJSON(engine: engine, path: "/api/state")
+        applyState(state)
+        if xboxConnected && !force { return }
+
+        // Sign-in closes the editor session. Only do it when this Python session has not
+        // already listed Grand Theft Auto VI, so a saved edit stays in the open editor.
+        let listed = Self.gtaVITitleId(in: xboxGames)
+        if listed == nil {
+            busyMessage = "Signing in to Xbox Live..."
+            _ = try await api.postJSON(engine: engine, path: "/api/xbox-cloud/signin")
+            state = try await api.waitForJob(engine: engine) { [weak self] stage in
+                self?.busyMessage = stage
+            }
+            applyState(state)
+        }
+
+        if xboxConnected && !force { return }
+
+        let titleId = Self.gtaVITitleId(in: xboxGames) ?? Self.gtaVITitleID
+        busyMessage = "Connecting to Grand Theft Auto VI..."
+        _ = try await api.postJSON(engine: engine, path: "/api/xbox-cloud/confirm", body: ["titleId": titleId])
+        state = try await api.waitForJob(engine: engine) { [weak self] stage in
+            self?.busyMessage = stage
+        }
+        applyState(state)
+        if !xboxConnected {
+            throw EngineError.message("Could not connect to Grand Theft Auto VI on Xbox Cloud.")
+        }
+    }
+
+    private func isXboxNotConnected(_ error: Error) -> Bool {
+        let text = error.localizedDescription.lowercased()
+        return text.contains("xbox not connected") || text.contains("xbox_not_connected")
+    }
+
+    private func postXboxCloudWrite(engine: EngineController, path: String) async throws -> [String: Any] {
+        _ = try await api.postJSON(engine: engine, path: path, body: ["confirmed": true])
+        return try await api.waitForJob(engine: engine) { [weak self] stage in
+            self?.busyMessage = stage
+        }
+    }
+
     func xboxSendToCloud(engine: EngineController) async {
         guard engine.phase == .ready else { return }
         // Auto-save pending drafts first if any
@@ -971,9 +1017,14 @@ final class EditorStore: ObservableObject {
         defer { isBusy = false; busyMessage = "" }
 
         do {
-            _ = try await api.postJSON(engine: engine, path: "/api/xbox-cloud/upload", body: ["confirmed": true])
-            let state = try await api.waitForJob(engine: engine) { [weak self] stage in
-                self?.busyMessage = stage
+            try await ensureXboxCloudConnected(engine: engine)
+            let state: [String: Any]
+            do {
+                state = try await postXboxCloudWrite(engine: engine, path: "/api/xbox-cloud/upload")
+            } catch {
+                guard isXboxNotConnected(error) else { throw error }
+                try await ensureXboxCloudConnected(engine: engine, force: true)
+                state = try await postXboxCloudWrite(engine: engine, path: "/api/xbox-cloud/upload")
             }
             applyState(state)
             statusBanner = "Sent to Xbox Cloud! A backup stays safely on your iPhone."
@@ -991,9 +1042,14 @@ final class EditorStore: ObservableObject {
         defer { isBusy = false; busyMessage = "" }
 
         do {
-            _ = try await api.postJSON(engine: engine, path: "/api/xbox-cloud/restore", body: ["confirmed": true])
-            let state = try await api.waitForJob(engine: engine) { [weak self] stage in
-                self?.busyMessage = stage
+            try await ensureXboxCloudConnected(engine: engine)
+            let state: [String: Any]
+            do {
+                state = try await postXboxCloudWrite(engine: engine, path: "/api/xbox-cloud/restore")
+            } catch {
+                guard isXboxNotConnected(error) else { throw error }
+                try await ensureXboxCloudConnected(engine: engine, force: true)
+                state = try await postXboxCloudWrite(engine: engine, path: "/api/xbox-cloud/restore")
             }
             applyState(state)
             statusBanner = "Restored backup to Xbox Cloud."

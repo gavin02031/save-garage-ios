@@ -36,6 +36,7 @@ targets:
       base:
         PRODUCT_NAME: SaveGarage
         INFOPLIST_KEY_CFBundleDisplayName: "Save Garage"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     preBuildScripts:
       - name: Stage Save Garage engine
         script: |
