@@ -46,9 +46,11 @@ class FakeOpener:
     def __init__(self, answers):
         self.answers = list(answers)
         self.calls = []
+        self.bodies = []
 
     def open(self, req, timeout=30):
         self.calls.append(req.full_url)
+        self.bodies.append(json.loads(req.data.decode('utf-8')) if req.data else None)
         status, payload = self.answers.pop(0)
         body = json.dumps(payload).encode()
 
@@ -79,6 +81,15 @@ class TokenChainTests(unittest.TestCase):
         self.assertEqual(auth['xuid'], '1000')
         self.assertEqual(auth['gamertag'], 'Tester')
         self.assertEqual(opener.calls, [xal_auth.USER_URL, xal_auth.DEVICE_URL, xal_auth.XSTS_URL])
+
+    def test_device_token_claims_win32(self):
+        # AcquireLock refuses write locks to an 'iOS' device token (403 / 2016, platform restriction).
+        opener = FakeOpener([(200, {'Token': 'device-token'})])
+        xal_auth.device_token(p256.generate_private(), opener)
+        props = opener.bodies[0]['Properties']
+        self.assertEqual(props['DeviceType'], 'Win32')
+        self.assertEqual(props['Version'], '10.0.19041.0')
+        self.assertEqual(props['AuthMethod'], 'ProofOfPossession')
 
     def test_xerr_is_reported(self):
         opener = FakeOpener([(401, {'XErr': 2148916233})])

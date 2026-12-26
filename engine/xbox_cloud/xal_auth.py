@@ -90,8 +90,11 @@ def device_token(private_key, opener=None):
         'Properties': {
             'AuthMethod': 'ProofOfPossession',
             'Id': '{%s}' % uuid.uuid4(),
-            'DeviceType': 'iOS',
-            'Version': '17.0',
+            # Connected Storage lets any device read saves, but only grants write locks (AcquireLock)
+            # to Win32 / Xbox device tokens: an 'iOS' device token got HTTP 403, service code 2016,
+            # "Access is denied due to platform restriction policies" on Send to Xbox.
+            'DeviceType': 'Win32',
+            'Version': '10.0.19041.0',
             'ProofKey': p256.jwk(private_key),
         },
     }
