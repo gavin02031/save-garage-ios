@@ -232,8 +232,8 @@ class WindowsRelayTests(unittest.TestCase):
         for name in ('launch_xbox_app_broker.ps1', 'native_storage_broker.ps1'):
             self.assertEqual((ROOT / 'windows-relay' / name).read_bytes(),
                              (ROOT / 'engine' / 'xbox_cloud' / 'windows' / name).read_bytes())
-        bat = (ROOT / 'windows-relay' / 'Start-SaveGarage-Relay.bat').read_bytes()
-        self.assertIn(b'\r\n', bat)
+        bat = (ROOT / 'windows-relay' / 'Start-SaveGarage-Relay.bat').read_text(encoding='utf-8')
+        self.assertIn('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0SaveGarageRelay.ps1"', bat)
 
 
 if __name__ == '__main__':
