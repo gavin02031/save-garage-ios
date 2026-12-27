@@ -310,11 +310,14 @@ const app = require('fs').readFileSync(process.argv[1], 'utf8');
 const start = app.indexOf('  const draftOf = file =>'), end = app.indexOf('\n', app.indexOf('  const dirty = s =>'));
 const wdKey = (who, id, gun) => `${who}|${id}|${gun || ''}`, wdCount = i => Object.keys(i || {}).length, rmCount = r => Object.keys(r || {}).length;
 const shCount = () => 0, shEdit = () => ({}), gaCount = () => 0, gaEdit = () => ({}), gaSig = () => '', fiCount = f => (Array.isArray(f) ? f.length : 0);
+const gtCount = f => (Array.isArray(f) ? f.length : 0);   // give tools early (#499): same shape the app uses
 const consCount = c => Object.values(c || {}).reduce((n, v) => n + (Array.isArray(v) ? v.length : 0), 0);
 const rcCount = () => 0, rcEdit = () => ({}), ggCount = () => 0, ggEdit = () => ({}), ggKey = () => '', ggRmKey = () => '';
 const ttCount = () => 0, ttKey = () => '', bbCount = () => 0, bbEdit = () => ({}), nlCount = () => 0, nlEdit = () => ({});
 const clCount = () => 0, clEdit = () => ({}), mcCount = () => 0, mcEdit = () => ({}), mcKey = () => '';
-const ndCount = () => 0, ndEdit = () => ({});   // clothes worn over an NPC look (1.60.0, npcdress.py), not staged here
+const eyeCount = () => 0, eyeEdit = () => ({});   // eye colour (1.67.0, eyecolour.py), not staged here
+const fsEdit = () => null;   // the fursuit (fursuit.py), not staged here
+const ndCount = () => 0, ndEdit = () => ({}), nwCount = () => 0, nwEdit = () => ({});   // clothes worn over an NPC look (1.60.0, npcdress.py), not staged here
 const scCount = c => (Array.isArray(c?.bankRows) ? c.bankRows.length : 0);
 const S = {drafts: {}, comp: {}};
 eval(app.slice(start, end) + `

@@ -22,7 +22,7 @@ NEW = ['Their skills, body, armour and criminal profile, how close they are, and
        'Raising a trophy counter can make the game award its trophy the next time the counter goes up.',
        'Trophy sites such as PSNProfiles may flag that. If that matters to you, leave these counters as they are.',
        'No stat changes between your saves, so none is shown.', 'Show every stat', 'Search sections by name or number',
-       'Confirmed working on a PS5: it stays unlocked until the game re-locks it (replaying the final mission locks it back in).',
+       'It stays unlocked until the game re-locks it (replaying the final mission locks it back in).',
        'Now {0} to {1}. Each is raised to the value you pick and never lowered.']
 
 
@@ -34,7 +34,7 @@ def between(a, b):
 class PeopleSections(unittest.TestCase):
     def test_lucia_and_jason_side_by_side(self):
         world = between('  function panelWorld(s) {', '  // ---- shared by the people')
-        self.assertIn('<h2>Lucia and Jason</h2>', world)
+        self.assertIn('<h2 class="mx-title">Lucia and Jason</h2>', world)
         chars = between('  function characterGroups(s) {', '  // strength, cardio and focus')
         self.assertIn('class="pp3-switch" role="group"', chars)
         self.assertIn('data-act="pp3-who"', chars)
@@ -56,7 +56,7 @@ class PeopleSections(unittest.TestCase):
         field = between('  const worldField = ', '  // a number cell of the World tab')
         self.assertIn('pp3-line', field)
         self.assertIn('pp3More(', field)
-        self.assertIn("worldField('Criminal profile', P.risk?.profile?.[c.key] || 'experimental', help,", JS)
+        self.assertIn("worldField('Criminal profile', dc.profile > 4 ? 'experimental' : P.risk?.profile?.[c.key] || 'experimental', help,", JS)
 
     def test_problems_beside_the_thing_with_a_hook_for_the_shared_card(self):
         self.assertIn('TODO(pb-)', JS)

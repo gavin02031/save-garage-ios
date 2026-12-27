@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import time
 import uuid
 from datetime import datetime, timezone
@@ -125,3 +126,11 @@ def target_metadata(raw):
         raise ToolError("Invalid XUID")
     result["raw_titlehub_entry"] = title
     return result
+
+
+def ssl_context():
+    """Create a verifying TLS context using SSL_CERT_FILE when configured (required on embedded iOS Python)."""
+    cafile = os.environ.get('SSL_CERT_FILE') or None
+    if cafile and not os.path.isfile(cafile):
+        cafile = None
+    return ssl.create_default_context(cafile=cafile)

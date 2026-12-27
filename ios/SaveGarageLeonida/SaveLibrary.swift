@@ -6,7 +6,7 @@ final class SaveLibrary: ObservableObject {
     @Published private(set) var files: [URL] = []
     @Published var errorMessage: String?
 
-    private var folder: URL {
+    var folder: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Garage Saves", isDirectory: true)
     }
@@ -20,7 +20,7 @@ final class SaveLibrary: ObservableObject {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             files = try FileManager.default.contentsOfDirectory(
-                at: folder, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]
+                at: folder, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey]
             ).filter { !$0.lastPathComponent.hasPrefix(".") }
                 .sorted { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }
         } catch {
@@ -56,7 +56,9 @@ final class SaveLibrary: ObservableObject {
         var candidate = folder.appendingPathComponent(name)
         var index = 2
         while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = folder.appendingPathComponent("\(base.deletingPathExtension().lastPathComponent) (\(index)).\(base.pathExtension)")
+            let stem = base.deletingPathExtension().lastPathComponent
+            let ext = base.pathExtension
+            candidate = folder.appendingPathComponent(ext.isEmpty ? "\(stem) (\(index))" : "\(stem) (\(index)).\(ext)")
             index += 1
         }
         return candidate

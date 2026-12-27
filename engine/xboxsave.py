@@ -249,7 +249,11 @@ def _need(keys):
 # ---------------------------------------------------------------- AES-256-CTR, the padding and the trailer
 def ctr_crypt(keys, data):
     """AES-256-CTR with the game's key and counter start (the same call both ways)."""
-    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    try:
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    except ImportError:                         # iPhone: no cryptography wheel; engine/aes256.py is the same CTR
+        import aes256
+        return aes256.ctr_crypt(keys.key, keys.counter, data)
     c = Cipher(algorithms.AES(keys.key), modes.CTR(keys.counter)).encryptor()
     return c.update(bytes(data)) + c.finalize()
 

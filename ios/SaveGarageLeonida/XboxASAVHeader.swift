@@ -53,7 +53,7 @@ struct XboxASAVHeader {
         let decodedSize = try u32(data, 0x01C)
         let timestamp = try u64(data, 0x020)
         let titleBytes = data.subdata(in: 0x028..<0x128)
-        let title = String(decoding: titleBytes, as: UTF16.self).split(separator: "\0", maxSplits: 1).first.map(String.init) ?? ""
+        let title = Self.utf16LETitle(titleBytes)
         let slotBytes = data.subdata(in: 0x128..<0x150)
         let slot = String(decoding: slotBytes.prefix { $0 != 0 }, as: UTF8.self)
         let autosave = try u32(data, 0x150)
@@ -153,6 +153,12 @@ struct XboxASAVHeader {
 
     private static func f32(_ data: Data, _ offset: Int) throws -> Float {
         Float(bitPattern: try u32(data, offset))
+    }
+
+    /// ASAV titles are UTF-16LE, 128 code units, NUL-terminated. `Data` is bytes, so decode with the little-endian encoding.
+    private static func utf16LETitle(_ data: Data) -> String {
+        let decoded = String(data: data, encoding: .utf16LittleEndian) ?? ""
+        return decoded.split(separator: "\0", maxSplits: 1).first.map(String.init) ?? ""
     }
 
     private static func headerChecksum(_ data: Data) -> UInt32 {

@@ -20,6 +20,7 @@ import urllib.request
 from urllib.parse import urlsplit
 
 from . import errors
+from . import common
 from .common import LinkLost, ToolError, now
 
 STORAGE_HOST = 'titlestorage.xboxlive.com'
@@ -202,7 +203,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def _direct(method, url, headers, body, timeout):
     """One request to an upload address: TLS verified, no proxy, no cookies, no redirects."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(),
-                                         urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+                                         urllib.request.HTTPSHandler(context=common.ssl_context()))
     req = urllib.request.Request(url, data=body, headers=headers or {}, method=method)
     try:
         with opener.open(req, timeout=timeout) as r:
