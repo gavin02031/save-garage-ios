@@ -205,6 +205,12 @@ final class SaveGarageAPIClient {
         case "xbox_confirm_needed": return "Confirmation is required before writing to Xbox Cloud."
         case "no_change": return "No changes were selected."
         case "busy": return "Another operation is currently running."
+        case "xbox_relay_required": return "Windows Upload Relay needed."
+        case "xbox_relay_unreachable": return "Windows Relay unreachable."
+        case "xbox_relay_pin": return "Windows Relay PIN rejected."
+        case "xbox_relay_broker": return "Windows Relay could not upload."
+        case "xbox_relay_account": return "Windows Relay account mismatch."
+        case "xbox_relay_bad_config": return "Check the relay settings."
         case "bad_slot": return "That save slot is no longer open."
         case "selection_changed": return "The open save changed — refresh and try again."
         default: return code.replacingOccurrences(of: "_", with: " ").capitalized

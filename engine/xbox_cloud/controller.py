@@ -129,8 +129,9 @@ class Controller:
     def broker_for(self, target=None):
         from .ios_broker import ios_host
         if ios_host():
-            from . import ios_broker
-            return ios_broker.start(target, data_dir=self.root, log=self.app.log)
+            from . import ios_broker, lan_relay
+            # Reads stay on the iPhone; Connected Storage writes go through the Windows Upload Relay when it is on.
+            return lan_relay.wrap(ios_broker.start(target, data_dir=self.root, log=self.app.log), self.root)
         from . import native_bridge
         return native_bridge.start(target, data_dir=self.root, scripts_dir=Path(__file__).parent / 'windows', log=self.app.log)
 
@@ -836,6 +837,14 @@ class Controller:
             with self.app.LOCK:
                 return self.history()
         from .ios_broker import ios_host
+        if action == 'relay':
+            if not ios_host():
+                raise self.app.Fail('xbox_windows_required')
+            from . import lan_relay
+            try:
+                return lan_relay.dispatch(self.root, body or {})
+            except errors.CodedError as e:
+                raise self.app.Fail(e.code, e.detail) from None
         if action == 'iostoken':
             if not ios_host():
                 raise self.app.Fail('xbox_windows_required')

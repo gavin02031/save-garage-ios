@@ -32,7 +32,7 @@ jobs:
       - name: Install engine dependencies
         run: python3 -m pip install -r requirements.txt pytest
       - name: Xbox and mobile engine tests
-        run: python3 -m pytest tests/test_xboxsave.py tests/test_xbox_api.py tests/test_xbox_cloud.py tests/test_mobile_engine.py tests/test_aes256_ios.py tests/test_xbox_ios_xal.py tests/test_pairhints_161.py -q
+        run: python3 -m pytest tests/test_xboxsave.py tests/test_xbox_api.py tests/test_xbox_cloud.py tests/test_mobile_engine.py tests/test_aes256_ios.py tests/test_xbox_ios_xal.py tests/test_pairhints_161.py tests/test_windows_relay.py -q
       - name: Check iOS UI scripts
         run: |
           node --check ui/ios-shell.js

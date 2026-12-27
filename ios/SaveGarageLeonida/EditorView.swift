@@ -18,6 +18,8 @@ struct XboxCloudView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         accountCard
 
+                        WindowsRelayCard()
+
                         if store.isBusy {
                             busyCard
                         }
